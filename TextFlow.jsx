@@ -1,5 +1,5 @@
 /*
- TextFlow 3.2 - one-click kinetic text for After Effects 2020 (v17.0)+
+ TextFlow 3.3 - one-click kinetic text for After Effects 2020 (v17.0)+
  Install: copy to  Scripts/ScriptUI Panels/TextFlow.jsx  -> Window > TextFlow.jsx
 
  1. Type your text - one line = one text layer.
@@ -18,7 +18,8 @@
  YOUR COLOURS: click a swatch to change Main / Gradient end / Dark / Background (remembered).
  More + : word-timing text (L throw-in / T typed / W whole word), save your own looks, self-test.
  Words: lines longer than this are cut into several layers (fast pacing). Every phrase is centred on one shared
- baseline, flat 2D, at exactly 100 % while it holds; phrases never overlap in time; the last one holds longer.
+ baseline; after landing every phrase breathes (shrinks) at the same measured rate, so text is never frozen and sizes
+ always match; & phrases sit side by side at the same size; 0.05 s hand-over between phrases; the last one holds longer.
  Plain ES3 ExtendScript, panel drawing + keyframes only - light enough for slow machines.
 */
 (function (thisObj) {
@@ -54,7 +55,7 @@
         swNow: 0, swDelay: 0.15, swDur: 0.32, gradient: 1, accent: "marked",
         layerIn: 0.01, layerOut: 0.17, startScale: 100, endScale: 100, exitScale: 100,
         dir: 1, drift: 0, tilt: 0, hold: 0.5, size: 1, settle: 0, depth: 0,
-        lead: 0, leadScale: 135, leadBlur: 22, leadRamp: 0.13, fadeIn: 0, wordBlur: 20, wordX: 0, plan: "", grow: 0, swAll: 0, push: 0
+        lead: 0, leadScale: 135, leadBlur: 22, leadRamp: 0.13, fadeIn: 0, wordBlur: 20, wordX: 0, plan: "", grow: 0, swAll: 0, push: 0, breathe: 25, breatheMax: 16
     };
     // ------------------------------------------------------------- the building blocks
     // A look = ARRIVE + LEAVE + COLOUR (+ optional timing tweaks). Pick one of each, or pick a ready-made VIDEO LOOK.
@@ -66,13 +67,13 @@
         { key: "slideup", name: "Slide up", tag: "Up", p: { unit: 2, stagger: 0.07, ramp: 0.22, inRise: 70, inBlurX: 0, inBlurY: 18 } },
         { key: "type", name: "Type", p: { unit: 1, stagger: 0.055, ramp: 0.1, inBlurX: 6, inBlurY: 6 } },
         { key: "soft", name: "Soft words", tag: "Soft", p: { unit: 2, stagger: 0.3, ramp: 0.22, inBlurX: 18, inBlurY: 18 } },
-        { key: "throw", name: "Throw in", tag: "Throw", p: { unit: 4, ramp: 0.15, fadeIn: 0.04, inBlurX: 30, inBlurY: 22, startScale: 195, layerIn: 0.48 } },
+        { key: "throw", name: "Throw in", tag: "Throw", p: { unit: 4, ramp: 0.15, fadeIn: 0.04, inBlurX: 30, inBlurY: 22, startScale: 195, layerIn: 0.48, depth: 1 } },
         { key: "pop", name: "Pop", p: { unit: 4, ramp: 0.25, inScale: 90, inRise: 20, inBlurX: 12, inBlurY: 12 } }
     ];
     var LEAVE = [
         { key: "fade", name: "Fade", p: { exitDur: 0.2, outBlurX: 8, outBlurY: 8, layerOut: 0.2 } },
         { key: "smear", name: "Smear", p: { exitDur: 0.15, outBlurX: 40, outBlurY: 6, exitScale: 72, layerOut: 0.4 } },
-        { key: "throw", name: "Throw away", tag: "Throw", p: { exitDur: 0.15, outBlurX: 30, outBlurY: 22, exitScale: 46, layerOut: 0.22 } },
+        { key: "throw", name: "Throw away", tag: "Throw", p: { exitDur: 0.15, outBlurX: 30, outBlurY: 22, exitScale: 46, layerOut: 0.22, dir: 2, drift: 36, depth: 1 } },
         { key: "slidel", name: "Slide left", tag: "Left", p: { exitDur: 0.2, outX: -140, outBlurX: 50, outBlurY: 0, layerOut: 0.2 } },
         { key: "slider", name: "Slide right", tag: "Right", p: { exitDur: 0.2, outX: 140, outBlurX: 50, outBlurY: 0, layerOut: 0.2 } },
         { key: "drop", name: "Drop away", tag: "Drop", p: { exitDur: 0.28, outX: 60, outRise: -40, outBlurX: 40, outBlurY: 20, layerOut: 0.28 } }
@@ -248,18 +249,30 @@
         return v1;
     }
     // layer-level scale (%) and drift fraction (0..1 .. 1.12) at time t - the same curve the keyframes make
+    // scale at the end of the hold: every phrase breathes at the same rate after landing (see motion)
+    TF.endScaleOf = function (S, T) {
+        if (S.endScale !== 100 || !(S.breathe > 0)) return S.endScale;
+        return 100 - Math.min(num(S.breatheMax, 16), S.breathe * Math.max(0, T.tB - (T.settle ? T.tA : 0)));
+    };
+    // a leave that does not scale on its own keeps breathing through the exit instead of growing back to 100 %
+    TF.exitScaleOf = function (S, T) {
+        var E = TF.endScaleOf(S, T);
+        if (E === 100 || S.exitScale < E) return S.exitScale;   // never grow back on the way out
+        return E - num(S.breathe, 0) * Math.max(0, T.life - T.tB);
+    };
     TF.layerAt = function (S, T, t) {
-        var x, s, y, zs, zb, zc, gl, z;
+        var x, s, y, zs, zb, zc, gl, z, E = TF.endScaleOf(S, T), X = TF.exitScaleOf(S, T);
+        y = t <= T.tB ? 0 : clamp((t - T.tB) / Math.max(0.001, T.life - T.tB), 0, 1);   // drift only during the exit
         if (!T.settle) {
-            if (t <= T.tB) { x = ease3(t / Math.max(0.001, T.tB)); s = S.startScale + (S.endScale - S.startScale) * x; y = (S.startScale - s) / ((S.startScale - S.endScale) || 1); }
-            else { x = (t - T.tB) / Math.max(0.001, T.outD); x = clamp(x, 0, 1); s = S.endScale + (S.exitScale - S.endScale) * x * x; y = (S.startScale - s) / ((S.startScale - S.endScale) || 1); }
+            if (t <= T.tB) { x = ease3(t / Math.max(0.001, T.tB)); s = S.startScale + (E - S.startScale) * x; }
+            else { x = (t - T.tB) / Math.max(0.001, T.outD); x = clamp(x, 0, 1); s = E + (X - E) * x * x; }
         } else {   // settle: the fitted throw profile, evaluated in z (= 100/scale - 1) like the keyframes
-            zs = 100 / S.startScale - 1; zb = 100 / S.endScale - 1; zc = 100 / S.exitScale - 1;
+            zs = 100 / S.startScale - 1; zb = 100 / E - 1; zc = 100 / X - 1;
             gl = zb / Math.max(0.001, T.tB - T.tA);
             if (t < T.tA) z = bezAt(0, zs, ((0 - zs) / T.tA) * 7.5, 0.10, T.tA, 0, gl, 0.08, t);
             else if (t <= T.tB) z = gl * (t - T.tA);
             else z = bezAt(T.tB, zb, gl, 0.4, T.life, zc, 11.8 * (zc - zb) / Math.max(0.001, T.outD), 0.07, Math.min(t, T.life));
-            s = 100 / (1 + z); y = zb !== 0 ? z / zb : 0;
+            s = 100 / (1 + z);
         }
         return { s: s, y: y };
     };
@@ -639,27 +652,25 @@
     function motion(comp, L, S, t0, T, kH, depth) {
         var tr = L.property("ADBE Transform Group"), pos = tr.property("ADBE Position"), sc = tr.property("ADBE Scale");
         var tA = t0 + T.tA, tB = t0 + T.tB, tC = t0 + T.life, z0 = 0, zm = 0, base = pos.value, cx = base[0], cy = base[1], xr, i, ks, dv, f;
-        var moves = (S.startScale !== 100 || S.endScale !== 100 || S.exitScale !== 100);
+        // Breathing: after it lands every phrase keeps shrinking at the SAME rate (measured on the video: ~25 %/s,
+        // capped), so the text never freezes and two phrases are always the same size the same time after landing.
+        var endS = TF.endScaleOf(S, T), exitS = TF.exitScaleOf(S, T);
+        var moves = (S.startScale !== 100 || endS !== 100 || exitS !== 100);
         var tilt = S.tilt > 0, drifts, settle = T.settle;
         dv = dirVec(S.dir, S.drift * kH); drifts = (dv[0] !== 0 || dv[1] !== 0);
         if (depth || tilt) { L.threeDLayer = true; zm = ensureCamera(comp).zoom; z0 = base.length > 2 ? base[2] : 0; }
         var is3 = L.threeDLayer;
         function zOf(s) { return zm * (100 / s - 1); }
         function sv(s) { return is3 ? [s, s, s] : [s, s]; }
-        function frac(s, legacy) {
-            var a, b;
-            if (!moves) return legacy;
-            a = depth ? zOf(S.startScale) : S.startScale; b = depth ? zOf(S.endScale) : S.endScale;
-            return ((depth ? zOf(s) : s) - a) / ((b - a) || 1);
-        }
         function pv(fr, s) {
             var p = [cx + dv[0] * fr, cy + dv[1] * fr];
             if (is3) p.push(depth ? z0 + zOf(s) : z0);
             return p;
         }
         // key table: time, scale, legacy drift fraction
-        ks = settle ? [[t0, S.startScale, 0], [tA, 100, 0], [tB, S.endScale, 1], [tC, S.exitScale, 1.12]]
-                    : [[t0, S.startScale, 0], [tB, S.endScale, 1], [tC, S.exitScale, 1.12]];
+        // third column: how far the layer has drifted - nothing until the exit starts, so the baseline holds while you read
+        ks = settle ? [[t0, S.startScale, 0], [tA, 100, 0], [tB, endS, 0], [tC, exitS, 1]]
+                    : [[t0, S.startScale, 0], [tB, endS, 0], [tC, exitS, 1]];
         function apply(prop, vals) {
             var n = ks.length, i, idx, spd = [], sp, spatial = false;
             for (i = 0; i < n; i++) prop.setValueAtTime(ks[i][0], vals[i]);
@@ -700,7 +711,7 @@
         }
         function valsFor(fn) { var r = [], i; for (i = 0; i < ks.length; i++) r.push(fn(i)); return r; }
         if (moves && !depth) apply(sc, valsFor(function (i) { return sv(ks[i][1]); }));
-        if (drifts || (moves && depth)) apply(pos, valsFor(function (i) { return pv(drifts ? frac(ks[i][1], ks[i][2]) : 0, ks[i][1]); }));
+        if (drifts || (moves && depth)) apply(pos, valsFor(function (i) { return pv(drifts ? ks[i][2] : 0, ks[i][1]); }));
         if (tilt) {
             xr = tr.property("ADBE Rotate X");
             apply(xr, valsFor(function (i) { return (i === 0 || (settle && i === 1)) ? 0 : S.tilt * (i === ks.length - 1 ? 1.12 : 1); }));
@@ -871,6 +882,20 @@
             else if (Math.abs(target - cur) > 0.5) pushLayer(all[i], t, dur, target - cur);
         }
     }
+    // A phrase that joins with & takes over the size of the phrase it sits beside, so the pair always matches.
+    function matchScale(lead, J, t) {
+        var a = lead.property("ADBE Transform Group").property("ADBE Scale"), b = J.property("ADBE Transform Group").property("ADBE Scale"), i, v, d, n = 0;
+        if (lead.threeDLayer || J.threeDLayer || a.numKeys === 0) return;
+        function fit(v) { var r = [v[0], v[1]]; if (b.value && b.value.length > 2) r.push(v[0]); return r; }
+        clearKeys(b);
+        b.setValueAtTime(t, fit(a.valueAtTime(t, false)));
+        for (i = 1; i <= a.numKeys; i++) {
+            if (a.keyTime(i) <= t + 0.001) continue;
+            b.setValueAtTime(a.keyTime(i), fit(a.keyValue(i))); n++;
+            try { b.setTemporalEaseAtKey(b.nearestKeyIndex(a.keyTime(i)), a.keyInTemporalEase(i), a.keyOutTemporalEase(i)); } catch (e) { }
+        }
+        if (!n) { v = a.valueAtTime(J.outPoint, false); b.setValueAtTime(J.outPoint, fit(v)); }
+    }
     function pushLayer(L, t, dur, dx) {
         var pos = L.property("ADBE Transform Group").property("ADBE Position"), v0 = pos.valueAtTime(t, false), v1 = pos.valueAtTime(t + dur, false), i, v;
         function mv(v) { var r = [], d; for (d = 0; d < v.length; d++) r.push(v[d] + (d === 0 ? dx : 0)); return r; }
@@ -916,7 +941,10 @@
             try { res = TF.buildPhrase(comp, pl.text, S, o, start); } finally { o.colors = oc; }
             o.forceEnd = null;
             sz = (o.size || 90) * S.size;
-            if (pl.par && !first && group.length) trySet(warns, "layout", function () { layoutGroup(comp, group, res.layer, start, Math.max(0.08, res.T.enterD), sz * 0.28); });
+            if (pl.par && !first && group.length) {
+                trySet(warns, "size", function () { matchScale(group[0], res.layer, start); });
+                trySet(warns, "layout", function () { layoutGroup(comp, group, res.layer, start, Math.max(0.08, res.T.enterD), sz * 0.28); });
+            }
             group.push(res.layer);
             layers.push(res.layer); warns = warns.concat(res.warnings);
             if (start + res.T.life > gEnd) gEnd = start + res.T.life;
@@ -969,7 +997,7 @@
     // ------------------------------------------------------------- self test
     function defaultOpts() {
         return { font: "ArialMT", size: 90, tracking: -20, colors: { a: hexRGB("2563D8"), b: hexRGB("2BA6C0"), dark: hexRGB("26231F"), bg: hexRGB("EDE7DA") },
-            background: false, depth: false, extend: true, overlap: 0, accentMode: null, maxWords: 3, endHold: 1.0, tweak: {}, start: null };
+            background: false, depth: false, extend: true, overlap: 0.05, accentMode: null, maxWords: 3, endHold: 1.0, tweak: {}, start: null };
     }
     TF.selfTest = function () {
         var comp = app.project.items.addComp("TF_selftest_tmp", 1920, 1080, 1, 30, 60), rep = [], c, o, res, t0, ok = 0, i, an, nk, tot = 0, good, combos = [], lk = TF.looks(), a, l, nm;

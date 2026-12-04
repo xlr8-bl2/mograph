@@ -27,8 +27,7 @@ ok(Math.abs(zoom/(zoom+z[0])*100-136)<1e-6,'starts near camera, 136% '+z[0]);
 ok(Math.abs(zoom/(zoom+z[1])*100-66)<1e-6,'recedes to 66%');
 ok(z[0]<z[1]&&z[1]<z[2],'z increases monotonically (moving away)');
 const ys=pos.keys.map(k=>k.v[1]);
-ok(ys[0]>ys[1]&&ys[1]>ys[2],'rises on Y throughout: '+ys.map(v=>v.toFixed(1)));
-ok(Math.abs(ys[0]-540)<1e-6&&Math.abs(ys[1]-(540-120))<1e-6,'rise = drift px at far point');
+ok(ys[0]===540&&ys[1]===540&&Math.abs(ys[2]-(540-120))<1e-6,'drift only during the exit (baseline holds while readable): '+ys.map(v=>v.toFixed(1)));
 ok(pos.keys.every((k,i)=>i===0||k.t>pos.keys[i-1].t),'key times increase');
 ok(Math.abs(pos.keys[0].t-1)<1e-9&&Math.abs(pos.keys[2].t-(1+r.T.life))<1e-9,'keys span layer life');
 ok(L.outPoint-L.inPoint===r.T.life,'layer length = life');
@@ -73,16 +72,18 @@ const c=TF.curve(S1,3,9);ok(c.scale.length===91&&c.units.length===3&&Math.abs(c.
 const c4=TF.curve(S0,1,9);ok(Math.abs(c4.scale[0]-136)<1e-9,'throw curve starts 136');
 // ---- settle throw: 4 keys, linear glide, fast accelerating exit, far end
 const P=name=>TF.fromBase(TF.presets().filter(p=>p.key===name)[0],{});
-const St=P('throw');ok(St.settle===1&&!St.depth,'throw preset uses settle, flat 2D (same size as every other phrase)');
+const St=P('throw');ok(St.settle===1&&St.depth===1,'throw preset uses settle + depth (3D at rest = exactly 100 %)');
 const r6=TF.buildPhrase(comp,'then found it',St,o,0);ok(r6.warnings.length===0,'throw no warnings '+r6.warnings);
-ok(!r6.layer.threeDLayer,'throw layer is 2D');
-const s6=r6.layer.property('ADBE Transform Group').property('ADBE Scale');
-ok(s6.keys.length===4,'settle throw has 4 scale keys '+s6.keys.length);
-const sv6=s6.keys.map(k=>Array.isArray(k.v)?k.v[0]:k.v);
-ok(Math.abs(sv6[0]-195)<1e-6&&sv6[1]===100&&sv6[2]===100&&sv6[3]<50,'195 > 100, holds at exactly 100, thrown away '+sv6.map(v=>v.toFixed(0)));
-ok(s6.keys[3].t-s6.keys[2].t<=0.23&&Math.abs(s6.keys[1].t-.48)<.02,'entrance lands at 0.48 s, exit window is short');
-ok(s6.interp&&s6.interp[2][1]==='L'&&s6.interp[3][0]==='L','hold segment is linear');
-ok(r6.layer.property('ADBE Transform Group').property('ADBE Position').keys.length===0,'throw does not move the layer: stays centred');
+const p6=r6.layer.property('ADBE Transform Group').property('ADBE Position');
+ok(p6.keys.length===4,'settle throw has 4 position keys');
+const sc6=p6.keys.map(k=>zoom/(zoom+k.v[2])*100);
+ok(Math.abs(sc6[0]-195)<1e-6&&Math.abs(sc6[1]-100)<1e-6&&Math.abs(sc6[2]-(100-25*(p6.keys[2].t-p6.keys[1].t)))<0.01&&sc6[3]<50,'195 > lands at 100 > breathes at 25 %/s > thrown away '+sc6.map(v=>v.toFixed(0)));
+ok(p6.keys[1].v[1]===p6.keys[2].v[1],'no drift while holding');
+ok(p6.keys[3].t-p6.keys[2].t<=0.23&&Math.abs(p6.keys[1].t-.48)<.02,'entrance lands at 0.48 s, exit window is short');
+ok(p6.interp&&p6.interp[2][1]==='L'&&p6.interp[3][0]==='L'&&p6.interp[3][1]==='B','glide segment is linear (A out, B in)');
+ok(Math.abs(p6.eases[4][0][2].speed)>1000&&p6.eases[4][0][2].influence<40,'exit arrives at speed with low influence');
+const vz=(i)=>Math.abs(p6.keys[i+1].v[2]-p6.keys[i].v[2])/(p6.keys[i+1].t-p6.keys[i].t);
+ok(vz(2)>vz(1)*8,'exit is much faster than the glide');
 // ---- lead + typed letters + whole words ($500 cheaper a week later?)
 const Sl=Object.assign({},P('tlead'),{plan:''});const mk7=TF.parseMarkup('{$500} cheaper a week {later?}');const P7=TF.plan(Sl,mk7);
 ok(P7&&P7.lead.length===1&&P7.lead[0].a===0&&P7.lead[0].b===3,'plan: first word is the lead throw-in');
@@ -116,8 +117,7 @@ ok(pos8&&pos8.value[0]>0,'inX moves words in sideways');
 const cT=TF.curve(St,1,9),mn=Math.min.apply(null,cT.scale);ok(Math.abs(cT.scale[0]-195)<1e-9&&mn<50,'throw preview ends far '+mn.toFixed(1));
 const cL=TF.curve(Sl,22,9,P7);ok(cL.units.length===5&&cL.units[0].in1<=Sl.leadRamp+1e-9&&cL.units[1].in0>=Sl.leadRamp,'lead preview: first word lands before typing');
 // the preview/keyframe profile reproduces the measured video curve (width % of rest) within a few percent
-// entrance follows the video; during the hold the size now stays at exactly 100 % (consistent character size), then the throw-away
-(function(){const T=[0.11,0.21,0.35,0.48,0.68,0.88],M=[132,115.6,106.7,100,100,100];
+(function(){const T=[0.11,0.21,0.35,0.48,0.68,0.88,0.95,1.01,1.05],M=[132,115.6,106.7,100,94.4,88.9,83.3,76.7,67.8];
  const Sx=Object.assign({},St);const c=TF.curve(Sx,1,9);const life=c.T.life,N=c.scale.length-1;
  let worst=0;T.forEach((t,i)=>{const k=Math.round(t/life*N);worst=Math.max(worst,Math.abs(c.scale[k]-M[i]))});
  console.log('worst deviation from measured throw: '+worst.toFixed(1)+' % (life '+life.toFixed(2)+' s)');ok(worst<9,'throw matches the video curve, worst '+worst.toFixed(1));})();
@@ -145,7 +145,7 @@ ok(Math.abs(lc.inPoint-la.outPoint)<1e-6,'next phrase starts when the group ends
 const mkT=TF.parseMarkup('then found it'),PT=TF.plan(St,mkT),UT=1,TT=TF.timing(St,UT,PT);
 const s0=TF.state(St,mkT,PT,TT,0.03),s1=TF.state(St,mkT,PT,TT,0.6),s2=TF.state(St,mkT,PT,TT,TT.life);
 ok(s0.units[0].op>0.9&&s0.units[0].bx>15,'state: opacity snapped in, still blurred '+s0.units[0].op.toFixed(2)+' '+s0.units[0].bx.toFixed(1));
-ok(s1.units[0].bx<0.5&&s1.units[0].op>0.99&&Math.abs(s1.layer.s-100)<1e-6,'state: sharp and exactly 100 % while holding '+s1.layer.s.toFixed(0));
+ok(s1.units[0].bx<0.5&&s1.units[0].op>0.99&&s1.layer.s<100&&s1.layer.s>90,'state: sharp, breathing slowly during the glide '+s1.layer.s.toFixed(0));
 ok(s2.units[0].op<0.01&&s2.layer.s<50,'state: gone and far away at the end '+s2.layer.s.toFixed(0));
 const mkR=TF.parseMarkup('Ever bought {something}'),SR=P('rise'),PR=TF.plan(SR,mkR),TR=TF.timing(SR,3,PR),r0=TF.state(SR,mkR,PR,TR,0.05);
 ok(r0.units.length===19&&r0.units[0].op>0&&r0.units[18].op===0,'state: first word arrives before the last');
@@ -156,7 +156,7 @@ const rg=TF.buildPhrase(comp,'{$500} cheaper a week {later?}',Sg,o,0);ok(rg.warn
 const pg=rg.layer.property('ADBE Transform Group').property('ADBE Position').keys;
 ok(pg.length>10&&pg[0].v[0]>pg[pg.length-1].v[0]+100,'grow: starts shifted right (only $500 visible), ends centred '+pg[0].v[0]+' > '+pg[pg.length-1].v[0]);
 ok(Math.abs(pg[pg.length-1].v[0]-960)<1e-6&&pg.every((k,i)=>i===0||k.t>pg[i-1].t),'grow: ends exactly at the centre, key times increase');
-const pn=TF.buildPhrase(comp,'then found it',St,o,0).layer.property('ADBE Transform Group').property('ADBE Position').keys;ok(pn.length===0,'looks without growth never move the layer');
+const pn=TF.buildPhrase(comp,'then found it',St,o,0).layer.property('ADBE Transform Group').property('ADBE Position').keys;ok(pn.length===4,'throw: 4 position keys (depth), no grow keys');
 
 // ---- re-study of the video (v3.1)
 {
@@ -208,14 +208,27 @@ const pn=TF.buildPhrase(comp,'then found it',St,o,0).layer.property('ADBE Transf
  const sq=TF.buildSequence(c7,['@rise Demand for {Chinese products} across Africa','@throw continues to grow every year'],{look:'rise'},o7);
  ok(sq.warnings.length===0,'fast sequence builds '+sq.warnings.join('|'));
  ok(sq.layers.length===4&&sq.layers.every(l=>l.name.split(' ').length<=3),'no layer has more than 3 words: '+sq.layers.map(l=>l.name).join(' | '));
- for(let i=1;i<sq.layers.length;i++)ok(sq.layers[i].inPoint>=sq.layers[i-1].outPoint-1e-9,'no two phrases on screen together ('+(i+1)+')');
+ for(let i=1;i<sq.layers.length;i++)ok(sq.layers[i].inPoint>=sq.layers[i-1].outPoint-0.05-1e-9,'phrases only overlap for the 0.05 s hand-over ('+(i+1)+')');
  const ay=sq.layers.map(l=>l.property('ADBE Transform Group').property('ADBE Anchor Point').value[1]);
  ok(ay.every(y=>Math.abs(y-ay[0])<1e-9),'every phrase on one baseline: '+ay.join(','));
- ok(sq.layers.every(l=>!l.threeDLayer)&&!c7.arr.some(l=>l.kind==='camera'),'flat 2D, no camera');
- const sc=sq.layers.map(l=>l.property('ADBE Transform Group').property('ADBE Scale')).filter(p=>p.numKeys);
- ok(sc.every(p=>{const k=p.keys.map(x=>Array.isArray(x.v)?x.v[0]:x.v);return k.slice(1,-1).every(v=>v===100)}),'every phrase holds at exactly 100 %');
+  const sc=sq.layers.map(l=>l.property('ADBE Transform Group').property('ADBE Scale')).filter(p=>p.numKeys);
+ // same size at the same time after landing: every phrase breathes at the same rate
+ const S1=TF.compose({look:'rise'}),S2=TF.compose({arrive:'slider',leave:'smear',colour:'wave'}),S3=TF.compose({look:'throw'});
+ const at=(S,dt)=>{const T=TF.timing(S,2,null);const land=T.settle?T.tA:0;return TF.layerAt(S,T,land+dt).s};
+ ok(Math.abs(at(S1,0.2)-at(S2,0.2))<1.5&&Math.abs(at(S3,0.2)-at(S1,0.2))<6,'about the same breathing 0.2 s after landing: '+[S1,S2,S3].map(S=>at(S,0.2).toFixed(1)).join(' / '));
+ ok(sc.every(p=>{const k=p.keys.map(x=>Array.isArray(x.v)?x.v[0]:x.v);return k.slice(1,-1).every(v=>v>=84&&v<=100)}),'holds stay within 84-100 % (breathing cap)');
  const last=sq.layers[3],T3=TF.timing(TF.compose({look:'throw'}),1,null);
  ok(last.outPoint-last.inPoint>T3.life+0.1,'the last phrase holds longer '+(last.outPoint-last.inPoint).toFixed(2)+' vs '+T3.life.toFixed(2));
- ok(TF.compose({look:'rise'}).endScale===100&&TF.compose({look:'tlead'}).endScale===100&&TF.compose({look:'soft'}).endScale===100&&TF.compose({look:'push'}).endScale===100&&TF.compose({arrive:'throw',leave:'throw',colour:'blue'}).depth===0,'no look shrinks or grows text while it holds, no camera depth');
+ ok(TF.compose({look:'rise'}).endScale===100&&TF.compose({look:'tlead'}).endScale===100&&TF.compose({look:'soft'}).endScale===100&&TF.compose({look:'push'}).endScale===100,'looks breathe uniformly instead of each having its own hold size');
+}
+
+// ---- smooth + stable: breathing, no grow-back, & pairs share one size
+{
+ const c8=new CompItem('c8',1920,1080);const o8=Object.assign({},o,{start:0,overlap:0.05,maxWords:3,endHold:1,depth:false});
+ const r=TF.buildSequence(c8,['@slideup>fade:dark continues to grow','&0.45 @push every year.'],{look:'rise'},o8);ok(r.warnings.length===0,'pair builds '+r.warnings);
+ const s=l=>l.property('ADBE Transform Group').property('ADBE Scale');
+ ok([0.5,0.8,1.2,1.5].every(t=>Math.abs(s(r.layers[0]).valueAtTime(t)[0]-s(r.layers[1]).valueAtTime(t)[0])<1e-6),'& pair: both phrases are the same size at every moment');
+ const k=s(r.layers[0]).keys.map(x=>x.v[0]);ok(k.every((v,i)=>i===0||v<=k[i-1]+1e-9),'breathing never grows back on the way out: '+k.map(v=>v.toFixed(0)).join('>'));
+ ok(k[1]<100,'it keeps moving while it holds (not frozen at 100 %)');
 }
 console.log(pass+' passed, '+fail+' failed');process.exit(fail?1:0);
