@@ -1,5 +1,5 @@
 const vm=require('vm'),fs=require('fs'),path=require('path');
-module.exports=function(extra){
+module.exports=function(extra,file){
 const VALID=new Set(['ADBE Text Properties','ADBE Text Document','ADBE Text Animators','ADBE Text Animator','ADBE Text Selectors','ADBE Text Selector',
  'ADBE Text Animator Properties','ADBE Text Opacity','ADBE Text Position 3D','ADBE Text Scale 3D','ADBE Text Blur','ADBE Text Fill Color',
  'ADBE Text Percent Start','ADBE Text Percent End','ADBE Text Percent Offset','ADBE Text Range Advanced','ADBE Text Range Type2','ADBE Text Range Shape',
@@ -33,7 +33,7 @@ const ctx={app:{project:{items:{addComp:(n,w,h)=>new CompItem(n,w,h)}},settings:
  ParagraphJustification:{CENTER_JUSTIFY:1},Date,Math,Array,String,parseFloat,parseInt,isNaN};
 ctx.$={global:ctx};ctx.thisObj={};vm.createContext(ctx);
 if(typeof extra==='function')extra(ctx);else if(extra)Object.assign(ctx,extra);
-vm.runInContext(fs.readFileSync(path.join(__dirname,'..','TextFlow.jsx'),'utf8'),ctx);
+if(extra&&extra.before)extra.before(ctx);vm.runInContext(fs.readFileSync(file||path.join(__dirname,'..','TextFlow.jsx'),'utf8'),ctx);
 
 return {ctx,CompItem,asked,VALID,Prop};
 };
