@@ -5,8 +5,10 @@ for(const f of ['TextFlow.jsx','GridForge.jsx','FastGrid.jsx']){
   let src=fs.readFileSync(path.join(__dirname,'..',f),'utf8');
   // strip comments and string/regex-ish literals crudely
   src=src.replace(/\/\*[\s\S]*?\*\//g,'').replace(/\/\/[^\n]*/g,'').replace(/"(?:\\.|[^"\\\n])*"/g,'""').replace(/'(?:\\.|[^'\\\n])*'/g,"''");
+  const raw=fs.readFileSync(path.join(__dirname,'..',f),'utf8').split('\n');
   src.split('\n').forEach((ln,i)=>{
     for(const w of RES) if(new RegExp('(^|[^\\w$.])'+w+'(?![\\w$])').test(ln)){console.log(f+':'+(i+1)+' reserved word "'+w+'": '+ln.trim().slice(0,80));bad++}
+    if(/\.(match|test|replace|split)\(\/[^\/\n]*:[^\/\n]*\//.test(raw[i])){console.log(f+':'+(i+1)+' regex literal containing a colon (AE 2020 chokes on these): '+raw[i].trim().slice(0,70));bad++}
     if(/=>/.test(ln)){console.log(f+':'+(i+1)+' arrow function');bad++}
     if(/`/.test(ln)){console.log(f+':'+(i+1)+' template literal');bad++}
     if(/,\s*[}\]]/.test(ln)){console.log(f+':'+(i+1)+' trailing comma: '+ln.trim().slice(0,60));bad++}

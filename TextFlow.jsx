@@ -84,6 +84,12 @@
         { key: "soft", name: "4  we've all / been there.", arrive: "soft", leave: "drop", colour: "marked", over: { hold: 1.97, layerIn: 0.01, endScale: 94, exitScale: 90 } }
     ];
     var USERLOOKS = [];
+    // letters only, lower case: the key a saved look is typed with
+    function slug(str) {
+        var t = String(str).toLowerCase(), r = "", i, ch;
+        for (i = 0; i < t.length; i++) { ch = t.charAt(i); if (ch >= "a" && ch <= "z") r += ch; }
+        return r;
+    }
     function findKey(list, key) { var i; for (i = 0; i < list.length; i++) if (list[i].key === key) return list[i]; return null; }
     TF.arrive = ARRIVE; TF.leave = LEAVE; TF.colours = COLOURS; TF.looks = function () { return LOOKS.concat(USERLOOKS); };
     // selection { arrive, leave, colour, look } -> the full set of numbers
@@ -102,15 +108,21 @@
         S.key = L ? L.key : (a.key + ">" + l.key + ":" + c.key); S.name = L ? L.name : (a.name + " > " + l.name);
         return S;
     };
-    // "@rise>smear:blue" / "@throw" (a video look) -> selection, or null
+    // chain text after the at-sign: rise>smear:blue  or  throw (a video look)  ->  selection, or null
     TF.parseChain = function (tok) {
-        var m, a, l, c, lk = TF.looks(), i;
-        for (i = 0; i < lk.length; i++) if (lk[i].key === tok) return { look: tok };
-        m = String(tok).match(/^([a-z]+):([a-z]+)$/);    // @look:colour = a video look with another colour treatment
-        if (m && findKey(COLOURS, m[2])) { for (i = 0; i < lk.length; i++) if (lk[i].key === m[1]) return { look: m[1], colour: m[2] }; }
-        m = String(tok).match(/^([a-z]*)(?:>([a-z]*))?(?::([a-z]*))?$/);
-        if (!m) return null;
-        a = m[1] && findKey(ARRIVE, m[1]) ? m[1] : null; l = m[2] && findKey(LEAVE, m[2]) ? m[2] : null; c = m[3] && findKey(COLOURS, m[3]) ? m[3] : null;
+        var a = null, l = null, c = null, lk = TF.looks(), i, rest = String(tok), p, ok;
+        for (i = 0; i < lk.length; i++) if (lk[i].key === rest) return { look: rest };
+        p = String(rest).indexOf(":");
+        if (p >= 0) { c = rest.substr(p + 1); rest = rest.substr(0, p); }
+        p = String(rest).indexOf(">");
+        if (p >= 0) { l = rest.substr(p + 1); rest = rest.substr(0, p); }
+        a = rest;
+        if (c !== null && !findKey(COLOURS, c)) c = null;
+        if (l !== null && !findKey(LEAVE, l)) l = null;
+        // a video look with another colour treatment, e.g. soft:dark
+        if (l === null) for (i = 0; i < lk.length; i++) if (lk[i].key === a && c) return { look: a, colour: c };
+        if (a !== "" && !findKey(ARRIVE, a)) a = null;
+        if (a === "") a = null;
         if (!a && !l && !c) return null;
         return { arrive: a, leave: l, colour: c };
     };
@@ -124,7 +136,7 @@
             if (!arr[i]) continue;
             try {
                 raw = app.settings.getSetting(SETTINGS, "u_" + arr[i]); parts = raw.split(";");
-                L = { key: String(arr[i]).toLowerCase().replace(/[^a-z]/g, "") || ("u" + i), name: arr[i], arrive: "rise", leave: "fade", colour: "gradient", over: {}, user: true };
+                L = { key: slug(arr[i]) || ("u" + i), name: arr[i], arrive: "rise", leave: "fade", colour: "gradient", over: {}, user: true };
                 for (j = 0; j < parts.length; j++) {
                     kv = parts[j].split("="); if (kv.length < 2) continue;
                     if (kv[0] === "arrive" || kv[0] === "leave" || kv[0] === "colour") L[kv[0]] = kv[1];
@@ -378,13 +390,24 @@
     //   L = throw-in (big + blurred, like the first word of "$500 cheaper")   T = typed letter by letter
     //   W = the whole word at once      number after the letter = start in s (omitted = right after the previous word)
     //   /x = letter interval (T) or fade time (W)      sx = the word turns from accent to dark at x s
+    // one entry of a word plan, e.g. T0.42/0.055 or L0.02s0.95  ->  [whole, mode, start, interval, switch] (strings, "" or undefined = not given)
+    function planEntry(e) {
+        var mode = String(e).charAt(0).toUpperCase(), rest = String(e).substr(1), sp, sl, sw, per, st;
+        if (mode !== "L" && mode !== "T" && mode !== "W") return null;
+        sp = String(rest.toLowerCase()).indexOf("s");
+        if (sp >= 0) { sw = rest.substr(sp + 1); rest = rest.substr(0, sp); }
+        sl = String(rest).indexOf("/");
+        if (sl >= 0) { per = rest.substr(sl + 1); rest = rest.substr(0, sl); }
+        st = rest;
+        return [e, mode, st, per, sw];
+    }
     TF.plan = function (S, mk) {
         var raw = S.plan ? String(S.plan).replace(/^\s+|\s+$/g, "").split(/\s+/) : [], W = mk.words.length, i, k, m, mode, t, cursor = 0, per, d, n, l0, evs = [], lead = [], sw = [], span = [], end = 0, auto = (S.lead && S.unit === 1 && W >= 2);
         if (raw.length === 1 && raw[0] === "") raw = [];
         if ((!raw.length && !auto) || W < 1 || mk.letters > 40) return null;
         function add(list, ev) { list.push(ev); if (ev.t + ev.d > end) end = ev.t + ev.d; if (ev.t < span[i].t0) span[i].t0 = ev.t; if (ev.t + ev.d > span[i].t1) span[i].t1 = ev.t + ev.d; }
         for (i = 0; i < W; i++) {
-            m = raw[i] ? raw[i].match(/^([LTWltw])(-?[\d.]*)(?:\/([\d.]+))?(?:[sS]([\d.]+))?$/) : null;
+            m = raw[i] ? planEntry(raw[i]) : null;
             mode = m ? m[1].toUpperCase() : ((auto && i === 0) ? "L" : "T");
             t = (m && m[2] !== "" && !isNaN(parseFloat(m[2]))) ? parseFloat(m[2]) : cursor;
             n = mk.words[i].c1 - mk.words[i].c0 + 1; l0 = mk.words[i].l0;
@@ -1095,7 +1118,7 @@
         ui.save.onClick = function () {
             var nm = prompt("Name for this look:", "My look"); if (!nm) return;
             saveUserLook(nm, sel, composeFor(null));
-            fillMine(); ui.msg.text = "Saved. Pick it under More > My looks, or type @" + String(nm).toLowerCase().replace(/[^a-z]/g, "") + " at the start of a line.";
+            fillMine(); ui.msg.text = "Saved. Pick it under More > My looks, or type @" + slug(nm) + " at the start of a line.";
         };
         ui.test.onClick = function () {
             if (!confirm("Build every look in a temporary comp and check it?")) return;
