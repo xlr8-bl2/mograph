@@ -50,27 +50,27 @@
     // All numbers below were measured frame by frame from the reference video (30 fps).
     var ARRIVE = [
         { key: "rise", name: "Rise", p: { unit: 2, stagger: 0.115, ramp: 0.13, inRise: 18, inBlurX: 14, inBlurY: 14 } },
-        { key: "slidel", name: "Slide from left", p: { unit: 2, stagger: 0.07, ramp: 0.2, inX: -120, inBlurX: 34, inBlurY: 0 } },
-        { key: "slider", name: "Slide from right", p: { unit: 2, stagger: 0.07, ramp: 0.2, inX: 120, inBlurX: 34, inBlurY: 0 } },
-        { key: "slideup", name: "Slide up", p: { unit: 2, stagger: 0.07, ramp: 0.22, inRise: 70, inBlurX: 0, inBlurY: 18 } },
+        { key: "slidel", name: "Slide from left", tag: "Left", p: { unit: 2, stagger: 0.07, ramp: 0.2, inX: -120, inBlurX: 34, inBlurY: 0 } },
+        { key: "slider", name: "Slide from right", tag: "Right", p: { unit: 2, stagger: 0.07, ramp: 0.2, inX: 120, inBlurX: 34, inBlurY: 0 } },
+        { key: "slideup", name: "Slide up", tag: "Up", p: { unit: 2, stagger: 0.07, ramp: 0.22, inRise: 70, inBlurX: 0, inBlurY: 18 } },
         { key: "type", name: "Type", p: { unit: 1, stagger: 0.055, ramp: 0.1, inBlurX: 6, inBlurY: 6 } },
-        { key: "soft", name: "Soft words", p: { unit: 2, stagger: 0.3, ramp: 0.22, inBlurX: 18, inBlurY: 18 } },
-        { key: "throw", name: "Throw in", p: { unit: 4, ramp: 0.15, fadeIn: 0.04, inBlurX: 30, inBlurY: 22, startScale: 195, layerIn: 0.48, depth: 1 } },
+        { key: "soft", name: "Soft words", tag: "Soft", p: { unit: 2, stagger: 0.3, ramp: 0.22, inBlurX: 18, inBlurY: 18 } },
+        { key: "throw", name: "Throw in", tag: "Throw", p: { unit: 4, ramp: 0.15, fadeIn: 0.04, inBlurX: 30, inBlurY: 22, startScale: 195, layerIn: 0.48, depth: 1 } },
         { key: "pop", name: "Pop", p: { unit: 4, ramp: 0.25, inScale: 90, inRise: 20, inBlurX: 12, inBlurY: 12 } }
     ];
     var LEAVE = [
         { key: "fade", name: "Fade", p: { exitDur: 0.2, outBlurX: 8, outBlurY: 8, layerOut: 0.2 } },
         { key: "smear", name: "Smear", p: { exitDur: 0.15, outBlurX: 40, outBlurY: 6, endScale: 86, exitScale: 72, layerOut: 0.4 } },
-        { key: "throw", name: "Throw away", p: { exitDur: 0.15, outBlurX: 30, outBlurY: 22, endScale: 89, exitScale: 46, layerOut: 0.22, dir: 2, drift: 36, depth: 1 } },
-        { key: "slidel", name: "Slide left", p: { exitDur: 0.2, outX: -140, outBlurX: 50, outBlurY: 0, layerOut: 0.2 } },
-        { key: "slider", name: "Slide right", p: { exitDur: 0.2, outX: 140, outBlurX: 50, outBlurY: 0, layerOut: 0.2 } },
-        { key: "drop", name: "Drop away", p: { exitDur: 0.28, outX: 60, outRise: -40, outBlurX: 40, outBlurY: 20, layerOut: 0.28 } }
+        { key: "throw", name: "Throw away", tag: "Throw", p: { exitDur: 0.15, outBlurX: 30, outBlurY: 22, endScale: 89, exitScale: 46, layerOut: 0.22, dir: 2, drift: 36, depth: 1 } },
+        { key: "slidel", name: "Slide left", tag: "Left", p: { exitDur: 0.2, outX: -140, outBlurX: 50, outBlurY: 0, layerOut: 0.2 } },
+        { key: "slider", name: "Slide right", tag: "Right", p: { exitDur: 0.2, outX: 140, outBlurX: 50, outBlurY: 0, layerOut: 0.2 } },
+        { key: "drop", name: "Drop away", tag: "Drop", p: { exitDur: 0.28, outX: 60, outRise: -40, outBlurX: 40, outBlurY: 20, layerOut: 0.28 } }
     ];
     var COLOURS = [
         { key: "gradient", name: "Gradient", p: { accent: "all", gradient: 1, swNow: 0 } },
         { key: "blue", name: "Blue", p: { accent: "all", gradient: 0, swNow: 0 } },
-        { key: "bluedark", name: "Blue to dark", p: { accent: "marked", gradient: 1, swNow: 1 } },
-        { key: "marked", name: "Marked blue", p: { accent: "marked", gradient: 0, swNow: 0 } },
+        { key: "bluedark", name: "Blue to dark", tag: "To dark", p: { accent: "marked", gradient: 1, swNow: 1 } },
+        { key: "marked", name: "Marked blue", tag: "Marked", p: { accent: "marked", gradient: 0, swNow: 0 } },
         { key: "dark", name: "Dark", p: { accent: "none", gradient: 0, swNow: 0 } }
     ];
     // ready-made looks = the four phrases of the video. ({word} marks a blue word)
@@ -887,31 +887,22 @@
         var win = (host instanceof Panel) ? host : new Window("palette", TITLE, undefined, { resizeable: true });
         win.orientation = "column"; win.alignChildren = ["fill", "top"]; win.margins = 8; win.spacing = 5;
         var ui = {}, i, colors = defaultOpts().colors, sel = { look: "rise", arrive: "rise", leave: "smear", colour: "bluedark" };
-        var chips = [], alive = true, T0 = now(), playing = true, tNow = 0, fonts = {}, widthCache = {};
+        var chips = [], alive = true, T0 = now(), playing = true, tNow = 0, fonts = {};
         loadUserLooks();
 
         function row(parent) { var g = parent.add("group"); g.orientation = "row"; g.alignChildren = ["left", "center"]; g.spacing = 4; return g; }
         function label(txt) { var t = win.add("statictext", undefined, txt); t.graphics.font = ScriptUI.newFont("dialog", "BOLD", 9); return t; }
         function redraw() { try { ui.cv.notify("onDraw"); ui.cv.hide(); ui.cv.show(); } catch (e) { } }
-        function redrawChips() { var k; for (k = 0; k < chips.length; k++) { try { chips[k].b.notify("onDraw"); chips[k].b.hide(); chips[k].b.show(); } catch (e) { } } }
 
         // ------------------------------------------------ text
         ui.text = win.add("edittext", undefined, "@rise Ever bought {something}\n@throw then found it\n@tlead {$500} cheaper a week {later?}\n@soft:dark we've all\n&1.04 @soft:marked {been there.}", { multiline: true, scrollable: true });
         ui.text.preferredSize = [300, 66];
         ui.text.helpTip = "One line = one text layer.  {word} = blue word.  // = line break.\n@look or @arrive>leave:colour at the start of a line picks a different look for that line.\n&1.04 at the start = starts with the previous layer, 1.04 s later, and leaves with it.";
 
-        // ------------------------------------------------ chips (one click each, the selected one lights up)
+        // ------------------------------------------------ choices: native radio buttons (custom-drawn chips broke on scaled displays)
         function chip(parent, group, key, text) {
-            var b = parent.add("customButton", [0, 0, 74, 22]), item = { b: b, group: group, key: key, text: text };
-            b.preferredSize = [74, 22]; b.helpTip = text;
-            b.onDraw = function () {
-                try {
-                    var g = this.graphics, lit = (group === "look") ? sel.look === key : sel[group] === key;
-                    g.newPath(); g.rectPath(0, 0, 74, 22);
-                    g.fillPath(g.newBrush(g.BrushType.SOLID_COLOR, lit ? (group === "look" ? [0.85, 0.5, 0.15, 1] : [0.15, 0.38, 0.85, 1]) : [0.2, 0.2, 0.22, 1]));
-                    g.drawString(text, g.newPen(g.PenType.SOLID_COLOR, lit ? [1, 1, 1, 1] : [0.78, 0.78, 0.8, 1], 1), 5, 4);
-                } catch (e) { }
-            };
+            var b = parent.add("radiobutton", undefined, text), item = { b: b, group: group, key: key, text: text };
+            b.preferredSize.width = 72; b.helpTip = text;
             b.onClick = function () { pick(group, key); };
             chips.push(item);
             return item;
@@ -921,12 +912,19 @@
             if (caption) label(caption);
             for (k = 0; k < list.length; k++) {
                 if (k % perRow === 0) r = row(win);
-                chip(r, group, list[k].key, list[k].name);
+                chip(r, group, list[k].key, list[k].tag || list[k].name);
             }
         }
-        chipRows("look", [{ key: "rise", name: "1 Rise" }, { key: "throw", name: "2 Throw" }, { key: "tlead", name: "3 Type" }, { key: "soft", name: "4 Soft" }], 4, "VIDEO LOOKS");
-        chipRows("arrive", ARRIVE, 4, "ARRIVE");
-        chipRows("leave", LEAVE, 4, "LEAVE");
+        function syncChips() {
+            var k, c, on;
+            for (k = 0; k < chips.length; k++) {
+                c = chips[k]; on = (c.group === "look") ? sel.look === c.key : sel[c.group] === c.key;
+                try { if (c.b.value !== on) c.b.value = on; } catch (e) { }
+            }
+        }
+        chipRows("look", [{ key: "rise", name: "Rise" }, { key: "throw", name: "Throw" }, { key: "tlead", name: "Type" }, { key: "soft", name: "Soft" }], 4, "VIDEO LOOKS");
+        chipRows("arrive", ARRIVE, 4, "IN");
+        chipRows("leave", LEAVE, 4, "OUT");
         chipRows("colour", COLOURS, 4, "COLOUR");
 
         // ------------------------------------------------ live preview
@@ -957,11 +955,30 @@
             if (!fonts[k]) { try { fonts[k] = ScriptUI.newFont("Arial", "BOLD", k); } catch (e) { fonts[k] = g.font; } }
             return fonts[k];
         }
+        // Letter widths come from a fixed Arial Bold table (1/1000 em). AE's measureString ignored the font on some
+        // machines and returned widths for the small UI font, which piled every letter on top of each other.
+        var AW = {}, AWc = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
+            AWv = [278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611, 975,
+                722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556, 333,
+                556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584];
+        for (i = 0; i < AWc.length; i++) AW[AWc.charAt(i)] = AWv[i];
+        AW["\u2019"] = 278; AW["\u2018"] = 278; AW["\u201C"] = 500; AW["\u201D"] = 500;
+        var fitK = null;     // how wide AE really draws Arial Bold compared with the table (display scaling), measured once
+        function calibrate(g) {
+            if (fitK !== null) return fitK;
+            fitK = 1;
+            try {
+                var f = fontFor(g, 40), r, wv, tbl = 0, probe = "Hamburgefonts", k;
+                for (k = 0; k < probe.length; k++) tbl += AW[probe.charAt(k)] * 0.04;
+                try { g.font = f; } catch (e0) { }
+                r = g.measureString(probe, f); wv = (r.width !== undefined) ? r.width : r[0];
+                if (wv / tbl > 0.85 && wv / tbl < 1.7) fitK = wv / tbl;
+            } catch (e) { fitK = 1; }
+            return fitK;
+        }
         function charW(g, ch, f) {
-            var key = ch + "|" + f.size, r;
-            if (widthCache[key] !== undefined) return widthCache[key];
-            try { r = g.measureString(ch, f); widthCache[key] = (r.width !== undefined) ? r.width : r[0]; } catch (e) { widthCache[key] = f.size * (ch === " " ? 0.3 : 0.55); }
-            return widthCache[key];
+            var u = AW[ch]; if (u === undefined) u = 556;
+            return u / 1000 * (f.size || 12) * calibrate(g);
         }
         function drawPreview() {
             var g = ui.cv.graphics, w = ui.cv.size.width, h = ui.cv.size.height, pl = sampleLine(), S = composeFor(pl), mk = TF.parseMarkup(pl.text.replace(/\s*\/\/\s*/g, " ")), U = unitCount(mk, S.unit);
@@ -1089,9 +1106,9 @@
                 sel.look = key;
                 for (k = 0; k < lk.length; k++) if (lk[k].key === key) { sel.arrive = lk[k].arrive; sel.leave = lk[k].leave; sel.colour = lk[k].colour; }
             } else { sel.look = null; sel[group] = key; }
-            loadSel(); redrawChips(); restart();
+            loadSel(); syncChips(); restart();
         }
-        loadSel();
+        loadSel(); syncChips();
         ui.text.onChanging = function () { restart(); };
 
         function guard(name, fn) {
