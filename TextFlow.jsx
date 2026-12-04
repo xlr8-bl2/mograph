@@ -12,9 +12,11 @@
    @soft text          video look for this line        @rise>throw:blue text   arrive > leave : colour
    &1.04 text          starts together with the previous layer, 1.04 s later, and leaves with it
    &1.04 @push text    same, and it slides in from the right and shoves the previous layer to the left
+   @rise:#FF3366 text  own colour for this line   (#FF3366-#FFAA00 = own gradient; works after any look or chain)
 
  Select text layers first and ANIMATE re-styles them instead of building new ones.
- More + : colours, word-timing text (L throw-in / T typed / W whole word), save your own looks, self-test.
+ YOUR COLOURS: click a swatch to change Main / Gradient end / Dark / Background (remembered).
+ More + : word-timing text (L throw-in / T typed / W whole word), save your own looks, self-test.
  Plain ES3 ExtendScript, panel drawing + keyframes only - light enough for slow machines.
 */
 (function (thisObj) {
@@ -32,6 +34,12 @@
     function copy2(a, b) { var r = copy(a), k; for (k in b) r[k] = b[k]; return r; }
     function hexRGB(h) { return [parseInt(h.substr(0, 2), 16) / 255, parseInt(h.substr(2, 2), 16) / 255, parseInt(h.substr(4, 2), 16) / 255, 1]; }
     function rgbInt(c) { return (Math.round(c[0] * 255) << 16) | (Math.round(c[1] * 255) << 8) | Math.round(c[2] * 255); }
+    function hexOf(c) { var r = rgbInt(c).toString(16); while (r.length < 6) r = "0" + r; return "#" + r.toUpperCase(); }
+    function hexRGB(h) {
+        var t = String(h), i, ch, v = 0, n = 0;
+        for (i = 0; i < t.length; i++) { ch = t.charAt(i).toLowerCase(); if (String("0123456789abcdef").indexOf(ch) >= 0) { v = v * 16 + String("0123456789abcdef").indexOf(ch); n++; } }
+        return n === 6 ? intRGB(v) : null;
+    }
     function intRGB(v) { return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255, 1]; }
 
     // ------------------------------------------------------------------ looks
@@ -114,7 +122,21 @@
     };
     // chain text after the at-sign: rise>smear:blue  or  throw (a video look)  ->  selection, or null
     TF.parseChain = function (tok) {
-        var a = null, l = null, c = null, lk = TF.looks(), i, rest = String(tok), p, ok;
+        var a = null, l = null, c = null, lk = TF.looks(), i, rest = String(tok), p, ok, hx = null, parts, r;
+        // own colours for this line: ...:#FF3366  or  ...:#FF3366-#FFAA00 (gradient), next to or instead of a colour name
+        p = String(rest).indexOf(":#");
+        if (p >= 0) {
+            parts = rest.substr(p + 1).split("-"); rest = rest.substr(0, p);
+            hx = [hexRGB(parts[0]), parts.length > 1 ? hexRGB(parts[1]) : null];
+            if (!hx[0]) hx = null; else if (!hx[1]) hx[1] = hx[0];
+        }
+        r = TF.parseChain1(rest, lk);
+        if (hx) { if (!r) r = {}; r.hex = hx; }
+        return r;
+    };
+    TF.parseChain1 = function (rest, lk) {
+        var a = null, l = null, c = null, i, p;
+        if (rest === "") return null;
         for (i = 0; i < lk.length; i++) if (lk[i].key === rest) return { look: rest };
         p = String(rest).indexOf(":");
         if (p >= 0) { c = rest.substr(p + 1); rest = rest.substr(0, p); }
@@ -750,7 +772,10 @@
     // composition background itself is dark (comp.bgColor) so the text can never vanish.
     TF.ensureBg = function (comp, o) {
         var i, L, bc, lum = 1, bg;
-        for (i = 1; i <= comp.numLayers; i++) { L = comp.layer(i); if (L.name === "TF Background") return L; }
+        for (i = 1; i <= comp.numLayers; i++) {
+            L = comp.layer(i);
+            if (L.name === "TF Background") { try { L.source.mainSource.color = [o.colors.bg[0], o.colors.bg[1], o.colors.bg[2]]; } catch (e1) { } return L; }
+        }
         try { bc = comp.bgColor; lum = 0.3 * bc[0] + 0.59 * bc[1] + 0.11 * bc[2]; } catch (e) { }
         if (!o.background && lum > 0.3) return null;
         bg = comp.layers.addSolid([o.colors.bg[0], o.colors.bg[1], o.colors.bg[2]], "TF Background", comp.width, comp.height, comp.pixelAspect);
@@ -787,17 +812,20 @@
         key(pos, t + dur, mv(v1), 75, 1);
     }
     TF.buildSequence = function (comp, lines, sel, o) {
-        var i, pl, ch, S, S0, cursor, res, layers = [], warns = [], clean = [], endT, bg, start, gStart = 0, gEnd = 0, tw = o.tweak || {}, first = true;
+        var i, pl, ch, oc, S, S0, cursor, res, layers = [], warns = [], clean = [], endT, bg, start, gStart = 0, gEnd = 0, tw = o.tweak || {}, first = true;
         for (i = 0; i < lines.length; i++) if (String(lines[i]).replace(/\s/g, "") !== "") clean.push(lines[i]);
         cursor = (o.start !== undefined && o.start !== null) ? o.start : comp.time;
         bg = TF.ensureBg(comp, o);
         S0 = (sel.stagger !== undefined) ? sel : TF.fromBase(TF.compose(sel), tw);
         for (i = 0; i < clean.length; i++) {
-            pl = TF.parseLine(clean[i]); S = S0;
-            if (pl.tok && sel.stagger === undefined) { ch = TF.parseChain(pl.tok); if (ch) S = TF.fromBase(TF.compose(mergeSel(sel, ch)), copy2(tw, { hold: undefined, plan: undefined })); }
+            pl = TF.parseLine(clean[i]); S = S0; ch = null;
+            if (pl.tok) ch = TF.parseChain(pl.tok);
+            if (ch && sel.stagger === undefined && (ch.look || ch.arrive || ch.leave || ch.colour)) S = TF.fromBase(TF.compose(mergeSel(sel, ch)), copy2(tw, { hold: undefined, plan: undefined }));
+            oc = o.colors;
+            if (ch && ch.hex) o.colors = { a: ch.hex[0], b: ch.hex[1], dark: oc.dark, bg: oc.bg };
             if (pl.par && !first) { start = gStart + pl.delay; o.forceEnd = gEnd; }
             else { start = cursor; o.forceEnd = null; gStart = start; gEnd = start; }
-            res = TF.buildPhrase(comp, pl.text, S, o, start);
+            try { res = TF.buildPhrase(comp, pl.text, S, o, start); } finally { o.colors = oc; }
             o.forceEnd = null;
             if (pl.par && !first && S.push && layers.length) trySet(warns, "push", function () { pushLayer(layers[layers.length - 1], start, Math.max(0.06, S.ramp * 0.9), -S.push * comp.height / 1080); });
             layers.push(res.layer); warns = warns.concat(res.warnings);
@@ -911,7 +939,7 @@
         // ------------------------------------------------ text
         ui.text = win.add("edittext", undefined, "@rise Ever bought something\n@throw then found it\n@tlead {$500} cheaper a week {later?}\n@soft we've all\n&1.04 @push been there.", { multiline: true, scrollable: true });
         ui.text.preferredSize = [300, 66];
-        ui.text.helpTip = "One line = one text layer.  {word} = blue word.  // = line break.\n@look or @arrive>leave:colour at the start of a line picks a different look for that line.\n&1.04 at the start = starts with the previous layer, 1.04 s later, and leaves with it.";
+        ui.text.helpTip = "One line = one text layer.  {word} = blue word.  // = line break.\n@look or @arrive>leave:colour at the start of a line picks a different look for that line.\n&1.04 at the start = starts with the previous layer, 1.04 s later, and leaves with it.\n@rise:#FF3366 = this line in your own colour (#FF3366-#FFAA00 for a gradient).";
 
         // ------------------------------------------------ choices: native radio buttons (custom-drawn chips broke on scaled displays)
         function chip(parent, group, key, text, wd) {
@@ -941,6 +969,47 @@
         chipRows("leave", LEAVE, 4, "OUT");
         chipRows("colour", COLOURS, 4, "COLOUR");
 
+        // ------------------------------------------------ your colours: click a swatch to change it (remembered between sessions)
+        var swatches = [];
+        function saveColours() {
+            try { app.settings.saveSetting(SETTINGS, "colours", [hexOf(colors.a), hexOf(colors.b), hexOf(colors.dark), hexOf(colors.bg)].join(",")); } catch (e) { }
+        }
+        function loadColours() {
+            var v, p, ks = ["a", "b", "dark", "bg"], k, c;
+            try {
+                if (!app.settings.haveSetting(SETTINGS, "colours")) return;
+                v = app.settings.getSetting(SETTINGS, "colours"); p = String(v).split(",");
+                for (k = 0; k < ks.length && k < p.length; k++) { c = hexRGB(p[k]); if (c) colors[ks[k]] = c; }
+            } catch (e) { }
+        }
+        function paintSwatch(b) { try { b.notify("onDraw"); b.hide(); b.show(); } catch (e) { } }
+        function colourChanged() {
+            var k; for (k = 0; k < swatches.length; k++) { swatches[k].b.helpTip = swatches[k].tip + "  " + hexOf(colors[swatches[k].k]) + "  (click to change)"; paintSwatch(swatches[k].b); }
+            saveColours(); invalidate(); redraw();
+        }
+        function swatch(parent, k, text, tip) {
+            var g = parent.add("group"), b = g.add("customButton", [0, 0, 22, 18]), t;
+            g.orientation = "row"; g.spacing = 3; g.margins = 0; b.preferredSize = [22, 18];
+            t = g.add("statictext", undefined, text);
+            b.onDraw = function () { try { var gr = this.graphics; gr.newPath(); gr.rectPath(0, 0, 22, 18); gr.fillPath(gr.newBrush(gr.BrushType.SOLID_COLOR, colors[k])); } catch (e) { } };
+            b.onClick = function () {
+                var v = -1;
+                try { v = $.colorPicker(rgbInt(colors[k])); } catch (e) { v = -1; }
+                if (v >= 0) { colors[k] = intRGB(v); colourChanged(); }
+            };
+            swatches.push({ b: b, k: k, tip: tip });
+        }
+        loadColours();
+        label("YOUR COLOURS  (click a swatch)");
+        var cr = row(win);
+        swatch(cr, "a", "Main", "Main blue: the blue words, the start of the gradient.");
+        swatch(cr, "b", "Grad", "Gradient end: the colour the gradient runs to.");
+        swatch(cr, "dark", "Dark", "Dark: the colour words turn to.");
+        swatch(cr, "bg", "Back", "Background: the light layer behind the text.");
+        ui.resetCol = cr.add("button", undefined, "Reset"); ui.resetCol.preferredSize.width = 50;
+        ui.resetCol.onClick = function () { var d = defaultOpts().colors; colors.a = d.a; colors.b = d.b; colors.dark = d.dark; colors.bg = d.bg; colourChanged(); };
+        var k0; for (k0 = 0; k0 < swatches.length; k0++) swatches[k0].b.helpTip = swatches[k0].tip + "  " + hexOf(colors[swatches[k0].k]) + "  (click to change)";
+
         // ------------------------------------------------ live preview
         ui.cv = win.add("customButton", [0, 0, 300, 120]); ui.cv.preferredSize = [300, 120];
         ui.cv.helpTip = "Click = play / pause";
@@ -961,7 +1030,7 @@
             var sv = sel, ch;
             if (pl && pl.tok) { ch = TF.parseChain(pl.tok); if (ch) sv = mergeSel(sel, ch); }
             var tw = tweaks();
-            if (pl && pl.tok && ch) { tw.hold = undefined; tw.plan = undefined; }
+            if (pl && pl.tok && ch && (ch.look || ch.arrive || ch.leave || ch.colour)) { tw.hold = undefined; tw.plan = undefined; }
             return TF.fromBase(TF.compose(sv), tw);
         }
         function fontFor(g, px) {
@@ -1000,15 +1069,15 @@
         function invalidate() { prep = null; }
         function getPrep(g, w) {
             if (prep && prep.w === w) return prep;
-            var pl = sampleLine(), S = composeFor(pl), mk = TF.parseMarkup(pl.text.replace(/\s*\/\/\s*/g, " ")), U = unitCount(mk, S.unit);
+            var pl = sampleLine(), S = composeFor(pl), chx = pl && pl.tok ? TF.parseChain(pl.tok) : null, mk = TF.parseMarkup(pl.text.replace(/\s*\/\/\s*/g, " ")), U = unitCount(mk, S.unit);
             var P = TF.plan(S, mk), T = TF.timing(S, U, P), flags = accentFlags(mk, S.accent), txt = mk.text, base = 34, f0, tw = 0, c, wd = [];
             f0 = fontFor(g, base);
             for (c = 0; c < txt.length; c++) tw += charW(g, txt.charAt(c), f0);
             base = Math.max(12, Math.min(40, base * (w - 28) / Math.max(1, tw)));
             f0 = fontFor(g, base); tw = 0;
             for (c = 0; c < txt.length; c++) { wd.push(charW(g, txt.charAt(c), f0)); tw += wd[c]; }
-            prep = { w: w, S: S, mk: mk, P: P, T: T, gp: TF.gradPos(mk, flags), txt: txt, base: base, tw: tw, wd: wd, kk: base / 90, dv: dirVec(S.dir, S.drift),
-                bgBrush: g.newBrush(g.BrushType.SOLID_COLOR, [0.93, 0.91, 0.855, 1]), barBrush: g.newBrush(g.BrushType.SOLID_COLOR, [0.15, 0.38, 0.85, 1]) };
+            prep = { w: w, S: S, ca: (chx && chx.hex) ? chx.hex[0] : colors.a, cb: (chx && chx.hex) ? chx.hex[1] : colors.b, mk: mk, P: P, T: T, gp: TF.gradPos(mk, flags), txt: txt, base: base, tw: tw, wd: wd, kk: base / 90, dv: dirVec(S.dir, S.drift),
+                bgBrush: g.newBrush(g.BrushType.SOLID_COLOR, [colors.bg[0], colors.bg[1], colors.bg[2], 1]), barBrush: g.newBrush(g.BrushType.SOLID_COLOR, [0.15, 0.38, 0.85, 1]) };
             ui.life = T.life;
             return prep;
         }
@@ -1034,8 +1103,8 @@
                 al = clamp(u.op, 0, 1);
                 if (al > 0.01) {
                     fs = base * sc0 * u.sc; f = fontFor(g, fs);
-                    col = colors.a;
-                    if (S.gradient && u.acc && gp[u.li] >= 0) col = mixc(colors.a, colors.b, gp[u.li]);
+                    col = Q.ca;
+                    if (S.gradient && u.acc && gp[u.li] >= 0) col = mixc(Q.ca, Q.cb, gp[u.li]);
                     if (u.mix > 0) col = mixc(col, colors.dark, u.mix);
                     sx = x + (px - charW(g, ch, f)) / 2 + u.dx * kk + dv[0] * lay.y * kk;
                     sy = h * 0.5 - fs * 0.62 + (u.dy + dv[1] * lay.y) * kk;
@@ -1096,15 +1165,7 @@
         // ------------------------------------------------ everything else, folded away
         ui.more = win.add("button", undefined, "More  +");
         ui.pan = win.add("group"); ui.pan.orientation = "column"; ui.pan.alignChildren = ["fill", "top"]; ui.pan.spacing = 4; ui.pan.visible = false;
-        var P = ui.pan, cr = row(P);
-        function swatch(k, text) {
-            var g = cr.add("group"), b = g.add("customButton", [0, 0, 26, 18]);
-            g.orientation = "row"; g.spacing = 3; b.preferredSize = [26, 18];
-            g.add("statictext", undefined, text);
-            b.onDraw = function () { try { var gr = this.graphics; gr.newPath(); gr.rectPath(0, 0, 26, 18); gr.fillPath(gr.newBrush(gr.BrushType.SOLID_COLOR, colors[k])); } catch (e) { } };
-            b.onClick = function () { var v = $.colorPicker(rgbInt(colors[k])); if (v >= 0) { colors[k] = intRGB(v); try { b.notify("onDraw"); b.hide(); b.show(); } catch (e) { } redraw(); } };
-        }
-        swatch("a", "Blue"); swatch("b", "To"); swatch("dark", "Dark"); swatch("bg", "Bg");
+        var P = ui.pan;
         var pr = row(P); pr.add("statictext", undefined, "Word timing");
         ui.plan = pr.add("edittext", undefined, ""); ui.plan.preferredSize = [210, 22];
         ui.plan.helpTip = "One entry per word. L = throw-in, T = typed letters, W = whole word. A number = start time in s, /x = letter interval or fade time, sx = turns dark at x s.\nExample: L0.02s0.95 T0.42/0.055 W1.1/0.15";

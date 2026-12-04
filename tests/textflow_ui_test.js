@@ -15,7 +15,7 @@ let sched=0,alerts=[];
 const {ctx,CompItem}=require('./ae_mock')(c=>{
   c.Panel=Panel;c.Window=Window;c.thisObj=new Panel();c.ScriptUI={newFont:(n,s,z)=>({name:n,style:s,size:z})};
   c.alert=m=>alerts.push(String(m));c.confirm=()=>true;c.prompt=()=>'My look';
-  c.app.scheduleTask=()=>{sched++};c.app.settings={haveSetting:()=>false,getSetting:()=>'',saveSetting(){}};
+  c.app.scheduleTask=()=>{sched++};c.app.settings={store:{},haveSetting(a,b){return (a+b) in this.store},getSetting(a,b){return this.store[a+b]},saveSetting(a,b,v){this.store[a+b]=v}};
   c.$.colorPicker=()=>0x2563D8;
 });
 let pass=0,fail=0;const ok=(c,m)=>{if(c)pass++;else{fail++;console.log('FAIL',m)}};
@@ -54,4 +54,9 @@ const more=byType('button').find(b=>b.text.indexOf('More')===0);more.onClick();m
 const test=byType('button').find(b=>b.text==='Self-test');test.onClick();ok(alerts.length===1&&/looks built cleanly/.test(alerts[0])&&!/FAIL/.test(alerts[0]),'self-test through the panel: '+(alerts[0]||'').split('\n').pop());
 byType('button').find(b=>b.text==='Save as my look').onClick();
 ok(true,'save look ran');
+// colour swatches on the main panel: click -> picker -> remembered; Reset restores
+const sw=byType('customButton').filter(b=>dims(b)[0]===22);ok(sw.length===4,'4 colour swatches on the main panel: '+sw.length);
+sw[0].onClick();const saved=Object.keys(ctx.app.settings.store).find(k=>/colours$/.test(k));ok(saved&&ctx.app.settings.store[saved].indexOf('#2563D8')===0,'picked colour remembered: '+(saved&&ctx.app.settings.store[saved]));
+ok(/#2563D8/.test(sw[0].helpTip),'swatch tip shows the hex');
+const rs=byType('button').find(b=>b.text==='Reset');ok(!!rs,'Reset button');rs.onClick();
 console.log(pass+' passed, '+fail+' failed');process.exit(fail?1:0);

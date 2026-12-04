@@ -176,4 +176,18 @@ const pn=TF.buildPhrase(comp,'then found it',St,o,0).layer.property('ADBE Transf
  ok(sq.warnings.length===0,'push sequence: no warnings '+sq.warnings.join('|'));
  ok(TF.parseChain('push')&&TF.parseChain('rise:wave'),'chain knows push and wave');
 }
+
+// ---- own colours per line
+{
+ const c=TF.parseChain('rise:#FF3366');ok(c&&c.look==='rise'&&c.hex&&Math.abs(c.hex[0][0]-1)<0.01&&Math.abs(c.hex[0][1]-0.2)<0.01,'rise:#FF3366 -> look + colour');
+ const g=TF.parseChain('slidel>fade:blue:#112233-#AABBCC');ok(g&&g.arrive==='slidel'&&g.leave==='fade'&&g.colour==='blue'&&g.hex[1][0]>0.6,'chain + gradient hex');
+ const only=TF.parseChain(':#00FF00');ok(only&&only.hex&&!only.look&&!only.arrive,'colour-only token keeps the panel look');
+ const c6=new CompItem('c6',1920,1080);const o6=Object.assign({},o,{depth:false,start:0,colors:{a:[0,0,1,1],b:[0,1,1,1],dark:[.1,.1,.1,1],bg:[1,1,1,1]}});
+ const sq=TF.buildSequence(c6,["@rise:#FF0000 red line","@rise normal line"],{look:'rise'},o6);
+ const fills=L=>{const r=[];const walk=p=>{(p.kids||[]).forEach(k=>{if(k.name==='ADBE Text Fill Color')r.push(k._v);walk(k)})};walk(L.root);return JSON.stringify(r)};
+ const td=L=>L.property('ADBE Text Properties').property('ADBE Text Document')._v.fillColor;
+ ok(td(sq.layers[0])[0]===1&&td(sq.layers[0])[2]===0,'line colour #FF0000 used for that layer '+JSON.stringify(td(sq.layers[0])));
+ ok(td(sq.layers[1])[2]===1,'next line back to the panel colour '+JSON.stringify(td(sq.layers[1])));
+ ok(o6.colors.a[2]===1,'panel colours untouched');
+}
 console.log(pass+' passed, '+fail+' failed');process.exit(fail?1:0);
