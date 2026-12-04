@@ -44,19 +44,22 @@ const base=ctx.TextFlow.fromBase;
 // throw look 3D
 const o={font:'Arial',size:90,tracking:0,colors:{a:[0,0,1,1],b:[0,1,1,1],dark:[.1,.1,.1,1],bg:[1,1,1,1]},depth:true,extend:true,overlap:0,accentMode:null,tweak:{},start:0};
 function lookByKey(k){const t=TF; return null}
-const S0=TF.fromBase({unit:4,order:1,stagger:0,ramp:.13,inBlurX:22,inBlurY:22,inRise:0,inScale:100,exitDur:.17,exitStagger:0,outBlurX:24,outBlurY:12,outRise:0,outScale:100,swNow:0,swDelay:.15,swDur:.32,gradient:1,accent:'all',layerIn:.13,layerOut:.17,startScale:136,endScale:66,exitScale:55,dir:2,drift:50,tilt:0,hold:.8,size:1},{});
-const r=TF.buildPhrase(comp,'Ever bought {something}',S0,o,1);
+const S0=TF.fromBase({unit:4,order:1,stagger:0,ramp:.13,inBlurX:22,inBlurY:22,inRise:0,inScale:100,exitDur:.17,exitStagger:0,outBlurX:24,outBlurY:12,outRise:0,outScale:100,swNow:0,swDelay:.15,swDur:.32,gradient:1,accent:'all',layerIn:.13,layerOut:.17,startScale:136,endScale:66,exitScale:55,dir:2,drift:120,tilt:0,hold:.8,size:1,settle:0},{depth:1});
+const r=TF.buildPhrase(comp,'Ever bought {something}',S0,o,1);ok(S0.depth===1,'depth flag');
 const L=r.layer,tr=L.property('ADBE Transform Group');
 const sc=tr.property('ADBE Scale'),pos=tr.property('ADBE Position');
 ok(r.warnings.length===0,'no warnings '+r.warnings);
 ok(L.threeDLayer,'3D on');
-ok(pos.keys.length===4,'position keys '+pos.keys.length);
+ok(pos.keys.length===3,'continuous throw: 3 position keys '+pos.keys.length);
 const zoom=1920*50/36,z=pos.keys.map(k=>k.v[2]);
-ok(Math.abs(zoom/(zoom+z[0])*100-136)<1e-6,'z near=136% '+z[0]);ok(Math.abs(z[1])<1e-6,'z 0 at settle');
-ok(Math.abs(zoom/(zoom+z[2])*100-66)<1e-6,'z far=66%');
-ok(pos.keys[2].v[1]<pos.keys[1].v[1],'drifts UP in y');
+ok(Math.abs(zoom/(zoom+z[0])*100-136)<1e-6,'starts near camera, 136% '+z[0]);
+ok(Math.abs(zoom/(zoom+z[1])*100-66)<1e-6,'recedes to 66%');
+ok(z[0]<z[1]&&z[1]<z[2],'z increases monotonically (moving away)');
+const ys=pos.keys.map(k=>k.v[1]);
+ok(ys[0]>ys[1]&&ys[1]>ys[2],'rises on Y throughout: '+ys.map(v=>v.toFixed(1)));
+ok(Math.abs(ys[0]-540)<1e-6&&Math.abs(ys[1]-(540-120))<1e-6,'rise = drift px at far point');
 ok(pos.keys.every((k,i)=>i===0||k.t>pos.keys[i-1].t),'key times increase');
-ok(Math.abs(pos.keys[0].t-1)<1e-9&&Math.abs(pos.keys[3].t-(1+r.T.life))<1e-9,'keys span layer life');
+ok(Math.abs(pos.keys[0].t-1)<1e-9&&Math.abs(pos.keys[2].t-(1+r.T.life))<1e-9,'keys span layer life');
 ok(L.outPoint-L.inPoint===r.T.life,'layer length = life');
 // animators
 const an=L.property('ADBE Text Properties').property('ADBE Text Animators');
@@ -79,10 +82,10 @@ const dsel=dark.property('ADBE Text Selectors').property(1).property('ADBE Text 
 ok(dsel.keys.length===3&&dsel.keys[2].v===100,'dark switch keys');
 ok(r2.layer.threeDLayer===false&&tr&&r2.layer.property('ADBE Transform Group').property('ADBE Scale').keys.length===4,'2D scale keys');
 // tilt
-const S2=TF.fromBase({unit:4,order:1,stagger:0,ramp:.15,inBlurX:20,inBlurY:20,inRise:0,inScale:100,exitDur:.17,exitStagger:0,outBlurX:20,outBlurY:10,outRise:0,outScale:100,swNow:0,swDelay:.15,swDur:.3,gradient:0,accent:'all',layerIn:.16,layerOut:.2,startScale:150,endScale:42,exitScale:30,dir:2,drift:190,tilt:58,hold:.9,size:1},{});
+const S2=TF.fromBase({settle:0,unit:4,order:1,stagger:0,ramp:.15,inBlurX:20,inBlurY:20,inRise:0,inScale:100,exitDur:.17,exitStagger:0,outBlurX:20,outBlurY:10,outRise:0,outScale:100,swNow:0,swDelay:.15,swDur:.3,gradient:0,accent:'all',layerIn:.16,layerOut:.2,startScale:150,endScale:42,exitScale:30,dir:2,drift:190,tilt:58,hold:.9,size:1},{});
 const r3=TF.buildPhrase(comp,'Hello',S2,Object.assign({},o,{depth:false}),0);
 const xr=r3.layer.property('ADBE Transform Group').property('ADBE Rotate X');
-ok(r3.layer.threeDLayer&&xr.keys.length===4&&Math.abs(xr.keys[2].v-58)<1e-9,'tilt keys');
+ok(r3.layer.threeDLayer&&xr.keys.length===3&&xr.keys[0].v===0&&Math.abs(xr.keys[1].v-58)<1e-9,'tilt keys');
 // unknown match names
 const bad=[...asked].filter(x=>!VALID.has(x));ok(bad.length===0,'unknown match names: '+bad.join(','));
 // curve for preview

@@ -38,18 +38,18 @@
         exitDur: 0.17, exitStagger: 0, outBlurX: 20, outBlurY: 8, outRise: 0, outScale: 90,
         swNow: 1, swDelay: 0.15, swDur: 0.32, gradient: 1, accent: "marked",
         layerIn: 0.14, layerOut: 0.17, startScale: 100, endScale: 88, exitScale: 82,
-        dir: 1, drift: 0, tilt: 0, hold: 0.35, size: 1
+        dir: 1, drift: 0, tilt: 0, hold: 0.35, size: 1, settle: 1, depth: 0
     };
     var PRESETS = [
         { key: "rise", name: "Words Rise (blue to dark)", unit: 2, stagger: 0.13, ramp: 0.28, layerIn: 0.01, hold: 0.35 },
         { key: "throw", name: "Camera Throw (near to far)", unit: 4, ramp: 0.13, inBlurX: 22, inBlurY: 22, inRise: 0, outBlurX: 24, outBlurY: 12, outScale: 100,
-          swNow: 0, accent: "all", layerIn: 0.13, startScale: 136, endScale: 66, exitScale: 55, dir: 2, drift: 50, hold: 0.8 },
+          swNow: 0, accent: "all", layerIn: 0.13, startScale: 136, endScale: 62, exitScale: 50, dir: 2, drift: 120, hold: 0.8, settle: 0, depth: 1 },
         { key: "floor", name: "Thrown Away (up the Y axis, tilted)", unit: 4, ramp: 0.15, inBlurX: 20, inBlurY: 20, inRise: 0, outBlurX: 26, outBlurY: 14, outScale: 100,
-          swNow: 0, accent: "all", layerIn: 0.16, layerOut: 0.2, startScale: 150, endScale: 42, exitScale: 30, dir: 2, drift: 190, tilt: 58, hold: 0.9 },
+          swNow: 0, accent: "all", layerIn: 0.16, layerOut: 0.2, startScale: 150, endScale: 40, exitScale: 28, dir: 2, drift: 240, tilt: 58, hold: 0.9, settle: 0, depth: 1 },
         { key: "type", name: "Typewriter (letters)", unit: 1, stagger: 0.07, ramp: 0.12, inBlurX: 8, inBlurY: 8, inRise: 0, outBlurX: 14, outBlurY: 6, outScale: 96,
           swNow: 0, gradient: 1, exitDur: 0.15, layerIn: 0.01, layerOut: 0.15, endScale: 94, exitScale: 90, hold: 0.9 },
         { key: "wthrow", name: "Words Throw (rise + camera throw)", unit: 2, stagger: 0.1, ramp: 0.22, inBlurX: 16, inBlurY: 16, inRise: 24, outBlurX: 22, outBlurY: 10, outScale: 100,
-          swNow: 0, accent: "all", layerIn: 0.3, startScale: 122, endScale: 70, exitScale: 60, dir: 2, drift: 40, hold: 0.7 },
+          swNow: 0, accent: "all", layerIn: 0.3, startScale: 122, endScale: 66, exitScale: 54, dir: 2, drift: 90, hold: 0.7, settle: 0, depth: 1 },
         { key: "slide", name: "Big Slide (close-up, streak exit)", unit: 2, stagger: 0.08, ramp: 0.3, inBlurX: 30, inBlurY: 4, inRise: 0, exitDur: 0.22, outBlurX: 60, outBlurY: 0, outScale: 100,
           swDelay: 0.1, swDur: 0.25, gradient: 0, layerIn: 0.01, layerOut: 0.2, endScale: 100, exitScale: 100, dir: 4, drift: 140, hold: 1.1, size: 2.3 },
         { key: "logo", name: "Logo Reveal (big letters)", unit: 1, stagger: 0.09, ramp: 0.22, inBlurX: 12, inBlurY: 12, inRise: 0, exitDur: 0.2, outBlurX: 10, outBlurY: 10, outScale: 100,
@@ -127,7 +127,7 @@
         var exitD = es ? (U + 1) * S.exitStagger : Math.max(0.02, S.exitDur);
         var life = enterD + Math.max(0, S.hold) + exitD;
         var inD = Math.min(S.layerIn, life * 0.4), outD = Math.min(S.layerOut, life * 0.4);
-        return { st: st, es: es, enterD: enterD, exitD: exitD, life: life, inD: inD, outD: outD, tA: inD, tB: life - outD };
+        return { st: st, es: es, enterD: enterD, exitD: exitD, life: life, inD: inD, outD: outD, tA: inD, tB: life - outD, settle: S.settle !== 0 };
     };
     function dirVec(dir, mag) {
         return dir === 2 ? [0, -mag] : (dir === 3 ? [0, mag] : (dir === 4 ? [-mag, 0] : (dir === 5 ? [mag, 0] : [0, 0])));
@@ -145,7 +145,11 @@
         }
         for (i = 0; i <= N; i++) {
             t = T.life * i / N;
-            if (t < T.tA) { x = ease3(t / Math.max(0.001, T.tA)); s = S.startScale + (100 - S.startScale) * x; y = 0; }
+            if (!T.settle) {
+                if (t <= T.tB) { x = ease3(t / Math.max(0.001, T.tB)); s = S.startScale + (S.endScale - S.startScale) * x; y = (S.startScale - s) / ((S.startScale - S.endScale) || 1); }
+                else { x = (t - T.tB) / Math.max(0.001, T.outD); s = S.endScale + (S.exitScale - S.endScale) * x * x; y = (S.startScale - s) / ((S.startScale - S.endScale) || 1); }
+            }
+            else if (t < T.tA) { x = ease3(t / Math.max(0.001, T.tA)); s = S.startScale + (100 - S.startScale) * x; y = 0; }
             else if (t <= T.tB) { x = (t - T.tA) / Math.max(0.001, T.tB - T.tA); s = 100 + (S.endScale - 100) * x; y = x; }
             else { x = (t - T.tB) / Math.max(0.001, T.outD); s = S.endScale + (S.exitScale - S.endScale) * x * x; y = 1 + 0.12 * x; }
             out.scale.push(s); out.y.push(y * (dv[1] !== 0 ? dv[1] : dv[0]));
@@ -296,30 +300,37 @@
         return { cam: cam, zoom: zoom };
     }
 
-    // layer-level throw: scale / position / tilt keyframes
+    // layer-level throw: scale / position / tilt keyframes. With depth the text really travels away
+    // along Z; the rise on Y is tied to that travel so it looks like one thrown motion.
     function motion(comp, L, S, t0, T, kH, depth) {
         var tr = L.property("ADBE Transform Group"), pos = tr.property("ADBE Position"), sc = tr.property("ADBE Scale");
-        var tA = t0 + T.tA, tB = t0 + T.tB, tC = t0 + T.life, z0 = 0, zm = 0, base = pos.value, cx = base[0], cy = base[1], xr;
+        var tA = t0 + T.tA, tB = t0 + T.tB, tC = t0 + T.life, z0 = 0, zm = 0, base = pos.value, cx = base[0], cy = base[1], xr, i, ks, dv, f;
         var moves = (S.startScale !== 100 || S.endScale !== 100 || S.exitScale !== 100);
-        var dv = dirVec(S.dir, S.drift * kH), tilt = S.tilt > 0, drifts = (dv[0] !== 0 || dv[1] !== 0);
+        var tilt = S.tilt > 0, drifts, settle = T.settle;
+        dv = dirVec(S.dir, S.drift * kH); drifts = (dv[0] !== 0 || dv[1] !== 0);
         if (depth || tilt) { L.threeDLayer = true; zm = ensureCamera(comp).zoom; z0 = base.length > 2 ? base[2] : 0; }
         var is3 = L.threeDLayer;
+        function zOf(s) { return zm * (100 / s - 1); }
         function sv(s) { return is3 ? [s, s, s] : [s, s]; }
-        function pv(f, s) {
-            var p = [cx + dv[0] * f, cy + dv[1] * f];
-            if (is3) p.push(depth ? z0 + zm * (100 / s - 1) : z0);
+        function frac(s, legacy) {
+            var a, b;
+            if (!moves) return legacy;
+            a = depth ? zOf(S.startScale) : S.startScale; b = depth ? zOf(S.endScale) : S.endScale;
+            return ((depth ? zOf(s) : s) - a) / ((b - a) || 1);
+        }
+        function pv(fr, s) {
+            var p = [cx + dv[0] * fr, cy + dv[1] * fr];
+            if (is3) p.push(depth ? z0 + zOf(s) : z0);
             return p;
         }
-        if (moves && !depth) {
-            key(sc, t0, sv(S.startScale)); key(sc, tA, sv(100), 80, 33); key(sc, tB, sv(S.endScale), 25, 60); key(sc, tC, sv(S.exitScale), 70, 33);
-        }
-        if (drifts || (moves && depth)) {
-            key(pos, t0, pv(0, S.startScale)); key(pos, tA, pv(0, 100), 80, 33);
-            key(pos, tB, pv(1, S.endScale), 25, 60); key(pos, tC, pv(1.12, S.exitScale), 70, 33);
-        }
+        // key table: time, scale, legacy drift fraction, ease in / out influence
+        ks = settle ? [[t0, S.startScale, 0, 0, 0], [tA, 100, 0, 80, 33], [tB, S.endScale, 1, 25, 60], [tC, S.exitScale, 1.12, 70, 33]]
+                    : [[t0, S.startScale, 0, 0, 0], [tB, S.endScale, 1, 72, 30], [tC, S.exitScale, 1.12, 55, 33]];
+        if (moves && !depth) for (i = 0; i < ks.length; i++) key(sc, ks[i][0], sv(ks[i][1]), ks[i][3], ks[i][4]);
+        if (drifts || (moves && depth)) for (i = 0; i < ks.length; i++) { f = frac(ks[i][1], ks[i][2]); key(pos, ks[i][0], pv(drifts ? f : 0, ks[i][1]), ks[i][3], ks[i][4]); }
         if (tilt) {
             xr = tr.property("ADBE Rotate X");
-            key(xr, t0, 0); key(xr, tA, 0); key(xr, tB, S.tilt, 25, 60); key(xr, tC, S.tilt * 1.12, 70, 33);
+            for (i = 0; i < ks.length; i++) key(xr, ks[i][0], i === 0 || (settle && i === 1) ? 0 : S.tilt * (i === ks.length - 1 ? 1.12 : 1), ks[i][3], ks[i][4]);
         }
     }
 
@@ -347,7 +358,7 @@
         L.startTime = 0;
         L.inPoint = start; L.outPoint = start + T.life;
         warn = addAnimators(L, S, mk, start, T, U, accMode, o.colors, kH);
-        trySet(warn, "motion", function () { motion(comp, L, S, start, T, kH, o.depth); });
+        trySet(warn, "motion", function () { motion(comp, L, S, start, T, kH, !!S.depth); });
         L.name = raw.replace(/[{}]/g, "").replace(/\s*\/\/\s*/g, " ").substr(0, 40);
         return { layer: L, T: T, warnings: warn };
     };
@@ -363,7 +374,7 @@
         for (i = 0; i < clean.length; i++) {
             line = clean[i]; S = S0;
             m = line.match(/^\s*@(\S+)\s+([\s\S]*)$/);
-            if (m) { p2 = findPreset(list, m[1]); if (p2) { S = TF.fromBase(p2, o.tweak); line = m[2]; } }
+            if (m) { p2 = findPreset(list, m[1]); if (p2) { S = TF.fromBase(p2, { speed: o.tweak.speed, throwK: o.tweak.throwK, blurK: o.tweak.blurK }); line = m[2]; } }
             res = TF.buildPhrase(comp, line, S, o, cursor);
             layers.push(res.layer); warns = warns.concat(res.warnings);
             cursor += res.T.life - num(o.overlap, 0);
@@ -381,7 +392,7 @@
         if (L.outPoint - L.inPoint < T.life) L.outPoint = L.inPoint + T.life;
         else T = TF.timing(copy2(S, { hold: L.outPoint - L.inPoint - T.enterD - T.exitD }), U);
         warn = addAnimators(L, S, mk, t0, T, U, o.accentMode || S.accent, o.colors, kH);
-        trySet(warn, "motion", function () { motion(comp, L, S, t0, T, kH, o.depth); });
+        trySet(warn, "motion", function () { motion(comp, L, S, t0, T, kH, !!S.depth); });
         return warn;
     };
 
@@ -399,6 +410,7 @@
         if (t.dir) S.dir = t.dir;
         if (t.tilt !== undefined && t.tilt !== null) S.tilt = t.tilt;
         if (t.accent) S.accent = t.accent;
+        if (t.depth !== undefined && t.depth !== null) S.depth = t.depth ? 1 : 0;
         return S;
     };
 
@@ -413,7 +425,7 @@
         try {
             for (p = 0; p < PRESETS.length; p++) {
                 while (comp.numLayers > 0) comp.layer(1).remove();
-                o = defaultOpts(); o.start = 0; o.depth = (p % 2 === 1);
+                o = defaultOpts(); o.start = 0; o.tweak = { depth: (p % 2 === 1) };
                 t0 = now();
                 try { res = TF.buildSequence(comp, phrases, TF.fromBase(PRESETS[p], o.tweak), o); }
                 catch (e) { tot++; rep.push("FAIL " + PRESETS[p].name + ": " + e.toString() + (e.line ? " (line " + e.line + ")" : "")); continue; }
@@ -487,7 +499,7 @@
         ui.unit.onChange = ui.dir.onChange = ui.acc.onChange = function () { refresh(); };
 
         var kr = row(win);
-        ui.depth = kr.add("checkbox", undefined, "3D camera depth"); ui.bgc = kr.add("checkbox", undefined, "Background");
+        ui.depth = kr.add("checkbox", undefined, "3D depth (real Z throw)"); ui.bgc = kr.add("checkbox", undefined, "Background");
 
         ui.go = win.add("button", undefined, "ANIMATE");
         var br = row(win);
@@ -499,12 +511,12 @@
         function tweaks() {
             return { speed: ui.speed.s.value / 100, throwK: ui.throwK.s.value / 100, blurK: ui.blurK.s.value / 100, tilt: Math.round(ui.tilt.s.value),
                 hold: Math.round(ui.hold.s.value) / 10, unit: (ui.unit.selection ? ui.unit.selection.index : 1) + 1, dir: (ui.dir.selection ? ui.dir.selection.index : 0) + 1,
-                accent: accentMode() };
+                accent: accentMode(), depth: ui.depth.value };
         }
         function opts() {
             var o = defaultOpts();
             o.colors = { a: colors.a, b: colors.b, dark: colors.dark, bg: colors.bg };
-            o.depth = ui.depth.value; o.background = ui.bgc.value; o.tweak = tweaks(); o.accentMode = accentMode();
+            o.background = ui.bgc.value; o.tweak = tweaks(); o.accentMode = accentMode();
             return o;
         }
         function look() { return TF.fromBase(base, tweaks()); }
@@ -554,7 +566,7 @@
             ui.unit.selection = p.unit - 1; ui.dir.selection = p.dir - 1;
             ui.acc.selection = p.accent === "all" ? 1 : (p.accent === "none" ? 2 : 0);
             ui.speed.set(100); ui.throwK.set(100); ui.blurK.set(100); ui.tilt.set(p.tilt); ui.hold.set(Math.round(p.hold * 10));
-            ui.depth.value = false;
+            ui.depth.value = !!p.depth;
             refresh();
         }
         ui.preset.onChange = function () { if (ui.preset.selection) loadBase(presets[ui.preset.selection.index]); };
