@@ -39,7 +39,7 @@
         swNow: 1, swDelay: 0.15, swDur: 0.32, gradient: 1, accent: "marked",
         layerIn: 0.14, layerOut: 0.17, startScale: 100, endScale: 88, exitScale: 82,
         dir: 1, drift: 0, tilt: 0, hold: 0.35, size: 1, settle: 1, depth: 0,
-        lead: 0, leadScale: 135, leadBlur: 22, leadRamp: 0.13
+        lead: 0, leadScale: 135, leadBlur: 22, leadRamp: 0.13, fadeIn: 0
     };
     // Looks measured from the reference video (30 fps, frame by frame):
     //  rise    phrase 1 "Ever bought something": words rise one by one, accent blue then turning dark
@@ -48,20 +48,20 @@
     //  tlead   phrase 3 "$500 cheaper a week later?": first word throws in blurred, the rest types in
     //  whisper phrase 4 "We've all been there.": grey words arrive with horizontal motion blur, slide in
     var PRESETS = [
-        { key: "rise", name: "Words Rise (blue to dark)", unit: 2, stagger: 0.13, ramp: 0.28, layerIn: 0.01, hold: 0.35,
-          endScale: 82, exitScale: 46, layerOut: 0.14, exitDur: 0.14, outBlurX: 26, outBlurY: 14 },
-        { key: "throw", name: "Camera Throw (near to far)", unit: 4, ramp: 0.13, inBlurX: 22, inBlurY: 22, inRise: 0, outBlurX: 30, outBlurY: 16, outScale: 100,
-          swNow: 0, accent: "all", layerIn: 0.13, layerOut: 0.12, exitDur: 0.12, startScale: 136, endScale: 54, exitScale: 20, dir: 2, drift: 70, hold: 0.8, depth: 1 },
-        { key: "floor", name: "Thrown Away (up the Y axis, tilted)", unit: 4, ramp: 0.15, inBlurX: 20, inBlurY: 20, inRise: 0, outBlurX: 30, outBlurY: 18, outScale: 100,
-          swNow: 0, accent: "all", layerIn: 0.16, layerOut: 0.14, exitDur: 0.14, startScale: 150, endScale: 38, exitScale: 14, dir: 2, drift: 150, tilt: 58, hold: 0.9, depth: 1 },
+        { key: "rise", name: "Words Rise (blue to dark)", unit: 2, stagger: 0.115, ramp: 0.18, layerIn: 0.01, hold: 0.3,
+          endScale: 86, exitScale: 62, layerOut: 0.2, exitDur: 0.17, outBlurX: 30, outBlurY: 10 },
+        { key: "throw", name: "Camera Throw (near to far)", unit: 4, ramp: 0.15, fadeIn: 0.04, inBlurX: 30, inBlurY: 22, inRise: 0, outBlurX: 30, outBlurY: 22, outScale: 100,
+          swNow: 0, accent: "all", layerIn: 0.48, layerOut: 0.22, exitDur: 0.15, startScale: 195, endScale: 89, exitScale: 46, dir: 2, drift: 36, hold: 0.83, depth: 1 },
+        { key: "floor", name: "Thrown Away (up the Y axis, tilted)", unit: 4, ramp: 0.15, fadeIn: 0.04, inBlurX: 28, inBlurY: 24, inRise: 0, outBlurX: 28, outBlurY: 24, outScale: 100,
+          swNow: 0, accent: "all", layerIn: 0.48, layerOut: 0.22, exitDur: 0.15, startScale: 190, endScale: 80, exitScale: 36, dir: 2, drift: 70, tilt: 55, hold: 0.9, depth: 1 },
         { key: "tlead", name: "Throw + Type ($500 cheaper...)", unit: 1, stagger: 0.055, ramp: 0.1, lead: 1, leadScale: 135, leadBlur: 22, leadRamp: 0.13, inBlurX: 8, inBlurY: 8, inRise: 0,
           swNow: 0, gradient: 0, accent: "marked", exitDur: 0.2, outBlurX: 20, outBlurY: 10, outScale: 100, layerIn: 0.01, layerOut: 0.2, endScale: 100, exitScale: 100, hold: 0.9 },
         { key: "type", name: "Typewriter (letters)", unit: 1, stagger: 0.07, ramp: 0.12, inBlurX: 8, inBlurY: 8, inRise: 0, outBlurX: 14, outBlurY: 6, outScale: 96,
           swNow: 0, gradient: 1, exitDur: 0.15, layerIn: 0.01, layerOut: 0.15, endScale: 94, exitScale: 90, hold: 0.9 },
         { key: "whisper", name: "Slide Blur (grey words)", unit: 2, stagger: 0.2, ramp: 0.22, inBlurX: 40, inBlurY: 0, inRise: 0, inX: 70, exitDur: 0.14, outBlurX: 60, outBlurY: 0, outScale: 100,
           swNow: 0, gradient: 0, accent: "none", layerIn: 0.01, layerOut: 0.14, endScale: 96, exitScale: 94, hold: 0.7 },
-        { key: "wthrow", name: "Words Throw (rise + camera throw)", unit: 2, stagger: 0.1, ramp: 0.22, inBlurX: 16, inBlurY: 16, inRise: 24, outBlurX: 30, outBlurY: 14, outScale: 100,
-          swNow: 0, accent: "all", layerIn: 0.3, layerOut: 0.12, exitDur: 0.12, startScale: 122, endScale: 58, exitScale: 22, dir: 2, drift: 60, hold: 0.7, depth: 1 },
+        { key: "wthrow", name: "Words Throw (rise + camera throw)", unit: 2, stagger: 0.1, ramp: 0.2, fadeIn: 0.05, inBlurX: 22, inBlurY: 18, inRise: 20, outBlurX: 28, outBlurY: 20, outScale: 100,
+          swNow: 0, accent: "all", layerIn: 0.5, layerOut: 0.22, exitDur: 0.15, startScale: 150, endScale: 86, exitScale: 44, dir: 2, drift: 32, hold: 0.7, depth: 1 },
         { key: "slide", name: "Big Slide (close-up, streak exit)", unit: 2, stagger: 0.08, ramp: 0.3, inBlurX: 30, inBlurY: 4, inRise: 0, exitDur: 0.2, outBlurX: 60, outBlurY: 0, outScale: 100,
           swDelay: 0.1, swDur: 0.25, gradient: 0, layerIn: 0.01, layerOut: 0.2, endScale: 100, exitScale: 100, dir: 4, drift: 140, hold: 1.1, size: 2.3 },
         { key: "logo", name: "Logo Reveal (big letters)", unit: 1, stagger: 0.09, ramp: 0.22, inBlurX: 12, inBlurY: 12, inRise: 0, exitDur: 0.2, outBlurX: 10, outBlurY: 10, outScale: 100,
@@ -143,7 +143,7 @@
         var enterD = leadD + (st ? (pu ? (R - 1) * S.stagger + Math.max(0.02, S.ramp) : R * S.stagger) : Math.max(0.02, S.ramp));
         var exitD = es ? (pu ? (U - 1) * S.exitStagger + Math.max(0.02, S.exitDur) : U * S.exitStagger) : Math.max(0.02, S.exitDur);
         var life = enterD + Math.max(0, S.hold) + exitD;
-        var inD = Math.min(S.layerIn, life * 0.4), outD = Math.min(S.layerOut, life * 0.4);
+        var inD = Math.min(S.layerIn, life * 0.5), outD = Math.min(S.layerOut, life * 0.4);
         return { st: st, es: es, pu: pu, lw: lw, leadD: leadD, enterD: enterD, exitD: exitD, life: life, inD: inD, outD: outD, tA: inD, tB: life - outD, settle: S.settle !== 0 };
     };
     function dirVec(dir, mag) {
@@ -152,8 +152,21 @@
 
     // curve data for the preview: same numbers the keyframes use
     function ease3(x) { x = clamp(x, 0, 1); return 1 - Math.pow(1 - x, 3); }
+    // AE temporal-ease segment: cubic bezier in (time, value); speed = value/s, influence = fraction of the segment
+    function bezAt(t0, v0, s0, i0, t1, v1, s1, i1, t) {
+        var dt = t1 - t0, px = [t0, t0 + i0 * dt, t1 - i1 * dt, t1], py = [v0, v0 + s0 * i0 * dt, v1 - s1 * i1 * dt, v1], k, u, m, x, y, px0 = t0, py0 = v0;
+        if (t <= t0) return v0;
+        for (k = 1; k <= 48; k++) {
+            u = k / 48; m = 1 - u;
+            x = m * m * m * px[0] + 3 * m * m * u * px[1] + 3 * m * u * u * px[2] + u * u * u * px[3];
+            y = m * m * m * py[0] + 3 * m * m * u * py[1] + 3 * m * u * u * py[2] + u * u * u * py[3];
+            if (x >= t) return x > px0 ? py0 + (y - py0) * (t - px0) / (x - px0) : y;
+            px0 = x; py0 = y;
+        }
+        return v1;
+    }
     TF.curve = function (S, U, rows, lw) {
-        var T = TF.timing(S, U, lw), out = { T: T, units: [], scale: [], y: [] }, i, N = 60, t, s, y, x, R = Math.max(1, Math.min(rows || 10, U)), dv = dirVec(S.dir, S.drift), uI, in0, in1, ex0, ex1;
+        var T = TF.timing(S, U, lw), out = { T: T, units: [], scale: [], y: [] }, i, N = 90, zs, zb, zc, gl, z, t0, N0, t, s, y, x, R = Math.max(1, Math.min(rows || 10, U)), dv = dirVec(S.dir, S.drift), uI, in0, in1, ex0, ex1;
         for (i = 0; i < R; i++) {
             uI = R === U ? i : Math.floor(i * U / R);
             if (lw && uI < lw) { in0 = 0; in1 = S.leadRamp; }
@@ -167,9 +180,14 @@
                 if (t <= T.tB) { x = ease3(t / Math.max(0.001, T.tB)); s = S.startScale + (S.endScale - S.startScale) * x; y = (S.startScale - s) / ((S.startScale - S.endScale) || 1); }
                 else { x = (t - T.tB) / Math.max(0.001, T.outD); s = S.endScale + (S.exitScale - S.endScale) * x * x; y = (S.startScale - s) / ((S.startScale - S.endScale) || 1); }
             }
-            else if (t < T.tA) { x = ease3(t / Math.max(0.001, T.tA)); s = S.startScale + (100 - S.startScale) * x; y = 0; }
-            else if (t <= T.tB) { x = (t - T.tA) / Math.max(0.001, T.tB - T.tA); s = 100 + (S.endScale - 100) * x; y = x; }
-            else { x = (t - T.tB) / Math.max(0.001, T.outD); s = S.endScale + (S.exitScale - S.endScale) * x * x * x; y = 1 + 0.12 * x; }
+            else {   // settle: the fitted throw profile, evaluated in z (= 100/scale - 1) like the keyframes
+                zs = 100 / S.startScale - 1; zb = 100 / S.endScale - 1; zc = 100 / S.exitScale - 1;
+                gl = zb / Math.max(0.001, T.tB - T.tA);
+                if (t < T.tA) z = bezAt(0, zs, ((0 - zs) / T.tA) * 7.5, 0.10, T.tA, 0, gl, 0.08, t);
+                else if (t <= T.tB) z = gl * (t - T.tA);
+                else z = bezAt(T.tB, zb, gl, 0.4, T.life, zc, 11.8 * (zc - zb) / Math.max(0.001, T.outD), 0.07, t);
+                s = 100 / (1 + z); y = zb !== 0 ? z / zb : 0;
+            }
             out.scale.push(s); out.y.push(y * (dv[1] !== 0 ? dv[1] : dv[0]));
         }
         return out;
@@ -333,22 +351,32 @@
             });
             dropIfBroken(A, warn, "TF Enter");
         }
-        // enter
-        A = newAnimator(L, "TF Enter");
-        animProps(A, [["ADBE Text Opacity", 0], ["ADBE Text Position 3D", [S.inX * kH, S.inRise * kH, 0]],
-            ["ADBE Text Scale 3D", [S.inScale, S.inScale, S.inScale]], ["ADBE Text Blur", [S.inBlurX * kH, S.inBlurY * kH]]], warn);
-        sel = selOf(A, 1);
-        adv(sel, "ADBE Text Range Type2", bo, warn);
-        if ((T.st || lw > 0) && T.pu) {
-            perUnitKeys(A, bo, R + lw, TF.unitRanks(R, S.order, 1), t0 + T.leadD, T.st ? S.stagger : 0, Math.max(0.02, S.ramp), true, warn, lw);
-        } else if (T.st) {
-            adv(sel, "ADBE Text Selector Smoothness", clamp(100 * S.ramp / S.stagger / 4, 20, 60), warn);
-            if (rnd) { adv(sel, "ADBE Text Randomize Order", 1, warn); adv(sel, "ADBE Text Random Seed", 1, warn); }
-            trySet(warn, "enter keys", function () { offsetKeys(sel, t0, T.enterD, U, fwd, true); });
-        } else {
-            trySet(warn, "enter keys", function () { amountKeys(sel, t0, T.enterD, true); });
+        // enter: blur / slide / scale ease in over the ramp; opacity can snap in much faster (fadeIn)
+        function enterAnimator(props, dur) {
+            var A2 = newAnimator(L, "TF Enter"), sl;
+            animProps(A2, props, warn);
+            sl = selOf(A2, 1);
+            adv(sl, "ADBE Text Range Type2", bo, warn);
+            if ((T.st || lw > 0) && T.pu) {
+                perUnitKeys(A2, bo, R + lw, TF.unitRanks(R, S.order, 1), t0 + T.leadD, T.st ? S.stagger : 0, dur, true, warn, lw);
+            } else if (T.st) {
+                adv(sl, "ADBE Text Selector Smoothness", clamp(100 * dur / S.stagger / 4, 20, 60), warn);
+                if (rnd) { adv(sl, "ADBE Text Randomize Order", 1, warn); adv(sl, "ADBE Text Random Seed", 1, warn); }
+                trySet(warn, "enter keys", function () { offsetKeys(sl, t0, T.enterD, U, fwd, true); });
+            } else {
+                trySet(warn, "enter keys", function () { amountKeys(sl, t0, dur, true); });
+            }
+            dropIfBroken(A2, warn, "TF Enter");
         }
-        dropIfBroken(A, warn, "TF Enter");
+        var rampD = Math.max(0.02, S.ramp), fastOp = S.fadeIn > 0 && S.fadeIn < rampD - 0.01;
+        if (fastOp) {
+            enterAnimator([["ADBE Text Opacity", 0]], Math.max(0.02, S.fadeIn));
+            enterAnimator([["ADBE Text Position 3D", [S.inX * kH, S.inRise * kH, 0]], ["ADBE Text Scale 3D", [S.inScale, S.inScale, S.inScale]],
+                ["ADBE Text Blur", [S.inBlurX * kH, S.inBlurY * kH]]], rampD);
+        } else {
+            enterAnimator([["ADBE Text Opacity", 0], ["ADBE Text Position 3D", [S.inX * kH, S.inRise * kH, 0]],
+                ["ADBE Text Scale 3D", [S.inScale, S.inScale, S.inScale]], ["ADBE Text Blur", [S.inBlurX * kH, S.inBlurY * kH]]], rampD);
+        }
         // exit
         A = newAnimator(L, "TF Exit");
         animProps(A, [["ADBE Text Opacity", 0], ["ADBE Text Position 3D", [0, -S.outRise * kH, 0]],
@@ -456,11 +484,14 @@
             }
             for (i = 0; i < n - 1; i++) spd.push(seg(i));
             if (settle) {
-                // 0 -> A: thrown in fast, braking hard | A -> B: steady glide (linear) | B -> C: slow start, accelerating snap away
-                es(0, sc2(spd[0], 0), 1, sc2(spd[0], 2.5), 20, false, false);
-                es(1, spd[0], 85, spd[1], 85, false, true);
-                es(2, spd[1], 85, spd[1], 45, true, false);
-                es(3, sc2(spd[2], 2.6), 22, sc2(spd[2], 0), 1, false, false);
+                // Fitted to the reference throw (frame-by-frame, z = zoom * (100/scale - 1)):
+                // 0 -> A  snaps in (speed 7.5x average, 10% influence) and decays into the glide
+                // A -> B  steady glide, LINEAR
+                // B -> C  slow start, then a hard snap away (arrives at ~12x average speed)
+                es(0, sc2(spd[0], 0), 1, sc2(spd[0], 7.5), 10, false, false);
+                es(1, spd[1], 8, spd[1], 8, false, true);
+                es(2, spd[1], 8, spd[1], 40, true, false);
+                es(3, sc2(spd[2], 11.8), 7, sc2(spd[2], 0), 1, false, false);
             } else {
                 es(0, sc2(spd[0], 0), 1, sc2(spd[0], 1.8), 25, false, false);
                 es(1, spd[0], 85, spd[1], 40, false, false);

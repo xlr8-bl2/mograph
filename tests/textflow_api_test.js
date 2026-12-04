@@ -99,7 +99,7 @@ ok(r3.layer.threeDLayer&&xr.keys.length===3&&xr.keys[0].v===0&&Math.abs(xr.keys[
 // unknown match names
 const bad=[...asked].filter(x=>!VALID.has(x));ok(bad.length===0,'unknown match names: '+bad.join(','));
 // curve for preview
-const c=TF.curve(S1,3,9);ok(c.scale.length===61&&c.units.length===3&&Math.abs(c.scale[0]-100)<1e-9,'curve data');
+const c=TF.curve(S1,3,9);ok(c.scale.length===91&&c.units.length===3&&Math.abs(c.scale[0]-100)<1e-9,'curve data');
 const c4=TF.curve(S0,1,9);ok(Math.abs(c4.scale[0]-136)<1e-9,'throw curve starts 136');
 // ---- settle throw: 4 keys, linear glide, fast accelerating exit, far end
 const P=name=>TF.fromBase(TF.presets().filter(p=>p.key===name)[0],{});
@@ -108,12 +108,12 @@ const r6=TF.buildPhrase(comp,'then found it',St,o,0);ok(r6.warnings.length===0,'
 const p6=r6.layer.property('ADBE Transform Group').property('ADBE Position');
 ok(p6.keys.length===4,'settle throw has 4 position keys');
 const sc6=p6.keys.map(k=>zoom/(zoom+k.v[2])*100);
-ok(Math.abs(sc6[0]-136)<1e-6&&Math.abs(sc6[1]-100)<1e-6&&sc6[2]<60&&sc6[3]<25,'scale 136 > 100 > far > very far '+sc6.map(v=>v.toFixed(0)));
-ok(p6.keys[3].t-p6.keys[2].t<=0.13&&p6.keys[1].t<=0.14,'entrance and exit are both fast');
+ok(Math.abs(sc6[0]-195)<1e-6&&Math.abs(sc6[1]-100)<1e-6&&sc6[2]<95&&sc6[3]<50,'scale 136 > 100 > far > very far '+sc6.map(v=>v.toFixed(0)));
+ok(p6.keys[3].t-p6.keys[2].t<=0.23&&Math.abs(p6.keys[1].t-.48)<.02,'entrance lands at 0.48 s, exit window is short');
 ok(p6.interp&&p6.interp[2][1]==='L'&&p6.interp[3][0]==='L'&&p6.interp[3][1]==='B','drift segment is linear (A out, B in)');
 ok(Math.abs(p6.eases[4][0][2].speed)>1000&&p6.eases[4][0][2].influence<40,'exit arrives at speed with low influence');
 const vz=(i)=>Math.abs(p6.keys[i+1].v[2]-p6.keys[i].v[2])/(p6.keys[i+1].t-p6.keys[i].t);
-ok(vz(2)>vz(1)*4,'exit is much faster than the glide');
+ok(vz(2)>vz(1)*8,'exit is much faster than the glide');
 // ---- lead letters ($500 cheaper...)
 const Sl=P('tlead');const r7=TF.buildPhrase(comp,'$500 cheaper a week {later?}',Sl,o,0);ok(r7.warnings.length===0,'lead no warnings '+r7.warnings);
 const an7=r7.layer.property('ADBE Text Properties').property('ADBE Text Animators').kids.filter(a=>a.name==='TF Enter');
@@ -126,6 +126,11 @@ const Sw=P('whisper');const r8=TF.buildPhrase(comp,"We've all been there.",Sw,o,
 const en8=r8.layer.property('ADBE Text Properties').property('ADBE Text Animators').kids.filter(a=>a.name==='TF Enter')[0];
 ok(en8.property('ADBE Text Animator Properties').kids.filter(k=>k.matchName==='ADBE Text Position 3D')[0].value[0]>0,'inX moves words in sideways');
 // preview curve follows the new throw
-const cT=TF.curve(St,1,9),mn=Math.min.apply(null,cT.scale);ok(Math.abs(cT.scale[0]-136)<1e-9&&mn<25,'throw preview ends far '+mn.toFixed(1));
+const cT=TF.curve(St,1,9),mn=Math.min.apply(null,cT.scale);ok(Math.abs(cT.scale[0]-195)<1e-9&&mn<50,'throw preview ends far '+mn.toFixed(1));
 const cL=TF.curve(Sl,22,9,4);ok(cL.units[0].in1<=Sl.leadRamp+1e-9&&cL.units[5].in0>Sl.leadRamp,'lead preview: first word lands before typing');
+// the preview/keyframe profile reproduces the measured video curve (width % of rest) within a few percent
+(function(){const T=[0.11,0.21,0.35,0.48,0.68,0.88,0.95,1.01,1.05],M=[132,115.6,106.7,100,94.4,88.9,83.3,76.7,67.8];
+ const Sx=Object.assign({},St);const c=TF.curve(Sx,1,9);const life=c.T.life,N=c.scale.length-1;
+ let worst=0;T.forEach((t,i)=>{const k=Math.round(t/life*N);worst=Math.max(worst,Math.abs(c.scale[k]-M[i]))});
+ console.log('worst deviation from measured throw: '+worst.toFixed(1)+' % (life '+life.toFixed(2)+' s)');ok(worst<9,'throw matches the video curve, worst '+worst.toFixed(1));})();
 console.log(pass+' passed, '+fail+' failed');process.exit(fail?1:0);
