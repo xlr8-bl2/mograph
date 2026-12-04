@@ -1,5 +1,5 @@
 /*
- TextFlow 3.0 - one-click kinetic text for After Effects 2020 (v17.0)+
+ TextFlow 3.1 - one-click kinetic text for After Effects 2020 (v17.0)+
  Install: copy to  Scripts/ScriptUI Panels/TextFlow.jsx  -> Window > TextFlow.jsx
 
  1. Type your text - one line = one text layer.
@@ -11,6 +11,7 @@
    {word}              blue word        //      line break inside a line
    @soft text          video look for this line        @rise>throw:blue text   arrive > leave : colour
    &1.04 text          starts together with the previous layer, 1.04 s later, and leaves with it
+   &1.04 @push text    same, and it slides in from the right and shoves the previous layer to the left
 
  Select text layers first and ANIMATE re-styles them instead of building new ones.
  More + : colours, word-timing text (L throw-in / T typed / W whole word), save your own looks, self-test.
@@ -43,7 +44,7 @@
         swNow: 0, swDelay: 0.15, swDur: 0.32, gradient: 1, accent: "marked",
         layerIn: 0.01, layerOut: 0.17, startScale: 100, endScale: 100, exitScale: 100,
         dir: 1, drift: 0, tilt: 0, hold: 0.5, size: 1, settle: 0, depth: 0,
-        lead: 0, leadScale: 135, leadBlur: 22, leadRamp: 0.13, fadeIn: 0, wordBlur: 20, plan: "", grow: 0
+        lead: 0, leadScale: 135, leadBlur: 22, leadRamp: 0.13, fadeIn: 0, wordBlur: 20, wordX: 0, plan: "", grow: 0, swAll: 0, push: 0
     };
     // ------------------------------------------------------------- the building blocks
     // A look = ARRIVE + LEAVE + COLOUR (+ optional timing tweaks). Pick one of each, or pick a ready-made VIDEO LOOK.
@@ -67,21 +68,24 @@
         { key: "drop", name: "Drop away", tag: "Drop", p: { exitDur: 0.28, outX: 60, outRise: -40, outBlurX: 40, outBlurY: 20, layerOut: 0.28 } }
     ];
     var COLOURS = [
-        { key: "gradient", name: "Gradient", p: { accent: "all", gradient: 1, swNow: 0 } },
-        { key: "blue", name: "Blue", p: { accent: "all", gradient: 0, swNow: 0 } },
-        { key: "bluedark", name: "Blue to dark", tag: "To dark", p: { accent: "marked", gradient: 1, swNow: 1 } },
-        { key: "marked", name: "Marked blue", tag: "Marked", p: { accent: "marked", gradient: 0, swNow: 0 } },
-        { key: "dark", name: "Dark", p: { accent: "none", gradient: 0, swNow: 0 } }
+        { key: "gradient", name: "Gradient", p: { accent: "all", gradient: 1, swNow: 0, swAll: 0 } },
+        { key: "wave", name: "Blue wave to dark", tag: "Wave", p: { accent: "all", gradient: 1, swNow: 1, swAll: 1 } },
+        { key: "blue", name: "Blue", p: { accent: "all", gradient: 0, swNow: 0, swAll: 0 } },
+        { key: "bluedark", name: "Blue to dark", tag: "To dark", p: { accent: "marked", gradient: 1, swNow: 1, swAll: 0 } },
+        { key: "marked", name: "Marked blue", tag: "Marked", p: { accent: "marked", gradient: 0, swNow: 0, swAll: 0 } },
+        { key: "dark", name: "Dark", p: { accent: "none", gradient: 0, swNow: 0, swAll: 0 } }
     ];
     // ready-made looks = the four phrases of the video. ({word} marks a blue word)
     var LOOKS = [
-        { key: "rise", name: "1  Ever bought something", arrive: "rise", leave: "smear", colour: "bluedark",
-          over: { hold: 0.28, layerIn: 0.01, swDelay: 0.15, swDur: 0.25, endScale: 86, exitScale: 70, exitDur: 0.17, layerOut: 0.3, outBlurX: 34, outBlurY: 8 } },
+        { key: "rise", name: "1  Ever bought something", arrive: "rise", leave: "smear", colour: "wave",
+          over: { hold: 0.28, layerIn: 0.01, swDelay: 0.13, swDur: 0.18, endScale: 86, exitScale: 70, exitDur: 0.17, layerOut: 0.3, outBlurX: 34, outBlurY: 8 } },
         { key: "throw", name: "2  then found it", arrive: "throw", leave: "throw", colour: "gradient", over: { hold: 0.83 } },
         { key: "tlead", name: "3  $500 cheaper a week later?", arrive: "type", leave: "smear", colour: "marked",
-          over: { grow: 1, lead: 1, leadScale: 150, leadBlur: 22, leadRamp: 0.16, wordBlur: 22, plan: "L0.02s0.95 T0.42/0.055 T1.0/0.055 W1.12/0.15 W1.27/0.18", swDur: 0.08,
+          over: { grow: 1, lead: 1, leadScale: 150, leadBlur: 22, leadRamp: 0.16, wordBlur: 22, plan: "L0.02s0.95 T0.42/0.055 T1.0/0.055 W1.12/0.15 W1.27/0.18", wordX: 60, swDur: 0.08,
                   layerIn: 0.01, hold: 0.4, layerOut: 0.5, endScale: 82, exitScale: 72, exitDur: 0.15 } },
-        { key: "soft", name: "4  we've all / been there.", arrive: "soft", leave: "drop", colour: "marked", over: { hold: 1.97, layerIn: 0.01, endScale: 94, exitScale: 90 } }
+        { key: "soft", name: "4  we've all", arrive: "soft", leave: "fade", colour: "dark", over: { hold: 1.97, layerIn: 0.01, inX: 25, inRise: 12, ramp: 0.23, endScale: 94, exitScale: 90 } },
+        // slides in from the right and shoves the layer before it (same & group) to the left
+        { key: "push", name: "5  been there.", arrive: "slider", leave: "fade", colour: "blue", over: { stagger: 0.07, ramp: 0.13, inX: 170, inBlurX: 40, inBlurY: 0, push: 520, layerIn: 0.01, endScale: 104 } }
     ];
     var USERLOOKS = [];
     // letters only, lower case: the key a saved look is typed with
@@ -277,11 +281,11 @@
                 var sc = (100 + ((ev.k === "L" ? S.leadScale : S.inScale) - 100) * (1 - ai)) / 100 * (100 + (S.outScale - 100) * b) / 100;
                 // colour: gradient position and accent -> dark switch
                 sw = P ? P.sw[w] : -1; mix = 0;
-                if (!flags[w] || sw >= 0) {
+                if (!flags[w] || sw >= 0 || S.swAll) {
                     if (sw >= 0) at = sw; else if (S.swNow) at = (S.unit === 1 ? mk.words[w].l0 * S.stagger : (S.unit === 2 ? w * S.stagger : 0)) + S.swDelay; else at = -1;
                     mix = at < 0 ? 1 : easeOut3((t - at) / Math.max(0.02, S.swDur));
                 }
-                out.units.push({ ts: ev.t, ed: ev.d, ch: k, w: w, li: li, op: a * (1 - b), bx: bx, by: by, dx: S.inX * (1 - ai) + S.outX * b, dy: S.inRise * (1 - ai) - S.outRise * b, sc: sc, mix: mix, acc: flags[w] });
+                out.units.push({ ts: ev.t, ed: ev.d, ch: k, w: w, li: li, op: a * (1 - b), bx: bx, by: by, dx: (ev.k === "W" ? S.wordX : S.inX) * (1 - ai) + S.outX * b, dy: S.inRise * (1 - ai) - S.outRise * b, sc: sc, mix: mix, acc: flags[w] });
             }
         }
         return out;
@@ -477,12 +481,12 @@
         }
         // 2. colour: non-accent words are dark; with a switch time they start accent and turn dark
         sw = false;
-        for (i = 0; i < mk.words.length; i++) if (!flags[i] || (P && P.sw[i] >= 0)) sw = true;
+        for (i = 0; i < mk.words.length; i++) if (!flags[i] || S.swAll || (P && P.sw[i] >= 0)) sw = true;
         if (sw) {
             A = newAnimator(L, "TF Colour - turns dark (" + shortCol(colors.dark) + ")");
             animProps(A, [["ADBE Text Fill Color", colors.dark.slice(0, 3)]], warn);
             for (w = 0; w < mk.words.length; w++) {
-                if (flags[w] && !(P && P.sw[w] >= 0)) continue;
+                if (flags[w] && !S.swAll && !(P && P.sw[w] >= 0)) continue;
                 at = -1;
                 if (P && P.sw[w] >= 0) at = t0 + P.sw[w];
                 else if (S.swNow) at = t0 + wordStart(S, mk, T, w) + S.swDelay;
@@ -521,20 +525,20 @@
             }
             dropIfBroken(A2, warn, true);
         }
-        function moveProps(bx, by) {
-            return [["ADBE Text Position 3D", [S.inX * kH, S.inRise * kH, 0]], ["ADBE Text Scale 3D", [S.inScale, S.inScale, S.inScale]], ["ADBE Text Blur", [bx * kH, by * kH]]];
+        function moveProps(bx, by, x) {
+            return [["ADBE Text Position 3D", [(x === undefined ? S.inX : x) * kH, S.inRise * kH, 0]], ["ADBE Text Scale 3D", [S.inScale, S.inScale, S.inScale]], ["ADBE Text Blur", [bx * kH, by * kH]]];
         }
-        function blurLabel(bx, by) { return "blur " + Math.round(bx) + (by !== bx ? "/" + Math.round(by) : "") + (S.inRise || S.inX ? ", slide" : "") + (S.inScale !== 100 ? ", scale" : ""); }
+        function blurLabel(bx, by, x) { return "blur " + Math.round(bx) + (by !== bx ? "/" + Math.round(by) : "") + (S.inRise || (x === undefined ? S.inX : x) ? ", slide" : "") + (S.inScale !== 100 ? ", scale" : ""); }
         var rampD = Math.max(0.02, S.ramp), fastOp = S.fadeIn > 0 && S.fadeIn < rampD - 0.01, groups = [], typed = [], whole = [], op = [["ADBE Text Opacity", 0]];
         if (P) {
             for (j = 0; j < P.evs.length; j++) (P.evs[j].k === "W" ? whole : typed).push(P.evs[j]);
             if (typed.length) groups.push({ list: typed, name: "typed letters", bx: S.inBlurX, by: S.inBlurY, pre: "letters" });
-            if (whole.length) groups.push({ list: whole, name: "whole words", bx: S.wordBlur, by: S.wordBlur, pre: "word" });
+            if (whole.length) groups.push({ list: whole, name: "whole words", bx: S.wordBlur, by: S.wordBlur, x: S.wordX, pre: "word" });
         } else groups.push({ list: null, name: unitName(S.unit), bx: S.inBlurX, by: S.inBlurY, pre: "" });
         if (fastOp) enterAnimator("TF Enter - opacity snap (" + S.fadeIn.toFixed(2) + " s)", op, Math.max(0.02, S.fadeIn), P ? P.evs : null, "letters");
         for (i = 0; i < groups.length; i++) {
-            enterAnimator("TF Enter - " + (fastOp ? "" : "fade + ") + blurLabel(groups[i].bx, groups[i].by) + " (" + groups[i].name + ")",
-                fastOp ? moveProps(groups[i].bx, groups[i].by) : op.concat(moveProps(groups[i].bx, groups[i].by)), rampD, groups[i].list, groups[i].pre);
+            enterAnimator("TF Enter - " + (fastOp ? "" : "fade + ") + blurLabel(groups[i].bx, groups[i].by, groups[i].x) + " (" + groups[i].name + ")",
+                fastOp ? moveProps(groups[i].bx, groups[i].by, groups[i].x) : op.concat(moveProps(groups[i].bx, groups[i].by, groups[i].x)), rampD, groups[i].list, groups[i].pre);
         }
         // 5. exit: blur + fade (+ slide) out
         A = newAnimator(L, "TF Exit - blur " + Math.round(S.outBlurX) + "/" + Math.round(S.outBlurY) + " + fade (" + S.exitDur.toFixed(2) + " s)");
@@ -773,6 +777,15 @@
         if (ch.colour) { r.colour = ch.colour; r.look = null; }
         return r;
     }
+    // Shove a layer sideways (no fade): a hard snap that settles, like the video's "we've all" when "been there." arrives.
+    function pushLayer(L, t, dur, dx) {
+        var pos = L.property("ADBE Transform Group").property("ADBE Position"), v0 = pos.valueAtTime(t, false), v1 = pos.valueAtTime(t + dur, false), i, v;
+        function mv(v) { var r = [], d; for (d = 0; d < v.length; d++) r.push(v[d] + (d === 0 ? dx : 0)); return r; }
+        for (i = pos.numKeys; i >= 1; i--) if (pos.keyTime(i) > t + dur + 0.001) { v = pos.keyValue(i); pos.setValueAtKey(i, mv(v)); }
+        for (i = pos.numKeys; i >= 1; i--) if (pos.keyTime(i) > t + 0.001 && pos.keyTime(i) < t + dur + 0.001) pos.removeKey(i);
+        key(pos, t, v0, 1, 12);
+        key(pos, t + dur, mv(v1), 75, 1);
+    }
     TF.buildSequence = function (comp, lines, sel, o) {
         var i, pl, ch, S, S0, cursor, res, layers = [], warns = [], clean = [], endT, bg, start, gStart = 0, gEnd = 0, tw = o.tweak || {}, first = true;
         for (i = 0; i < lines.length; i++) if (String(lines[i]).replace(/\s/g, "") !== "") clean.push(lines[i]);
@@ -786,6 +799,7 @@
             else { start = cursor; o.forceEnd = null; gStart = start; gEnd = start; }
             res = TF.buildPhrase(comp, pl.text, S, o, start);
             o.forceEnd = null;
+            if (pl.par && !first && S.push && layers.length) trySet(warns, "push", function () { pushLayer(layers[layers.length - 1], start, Math.max(0.06, S.ramp * 0.9), -S.push * comp.height / 1080); });
             layers.push(res.layer); warns = warns.concat(res.warnings);
             if (start + res.T.life > gEnd) gEnd = start + res.T.life;
             if (!pl.par || first) { gEnd = start + res.T.life; }
@@ -886,7 +900,7 @@
     function buildUI(host) {
         var win = (host instanceof Panel) ? host : new Window("palette", TITLE, undefined, { resizeable: true });
         win.orientation = "column"; win.alignChildren = ["fill", "top"]; win.margins = 8; win.spacing = 5;
-        var ui = {}, i, colors = defaultOpts().colors, sel = { look: "rise", arrive: "rise", leave: "smear", colour: "bluedark" };
+        var ui = {}, i, colors = defaultOpts().colors, sel = { look: "rise", arrive: "rise", leave: "smear", colour: "wave" };
         var chips = [], alive = true, T0 = now(), playing = true, tNow = 0, fonts = {};
         loadUserLooks();
 
@@ -895,14 +909,14 @@
         function redraw() { try { ui.cv.notify("onDraw"); ui.cv.hide(); ui.cv.show(); } catch (e) { } }
 
         // ------------------------------------------------ text
-        ui.text = win.add("edittext", undefined, "@rise Ever bought {something}\n@throw then found it\n@tlead {$500} cheaper a week {later?}\n@soft:dark we've all\n&1.04 @soft:marked {been there.}", { multiline: true, scrollable: true });
+        ui.text = win.add("edittext", undefined, "@rise Ever bought something\n@throw then found it\n@tlead {$500} cheaper a week {later?}\n@soft we've all\n&1.04 @push been there.", { multiline: true, scrollable: true });
         ui.text.preferredSize = [300, 66];
         ui.text.helpTip = "One line = one text layer.  {word} = blue word.  // = line break.\n@look or @arrive>leave:colour at the start of a line picks a different look for that line.\n&1.04 at the start = starts with the previous layer, 1.04 s later, and leaves with it.";
 
         // ------------------------------------------------ choices: native radio buttons (custom-drawn chips broke on scaled displays)
-        function chip(parent, group, key, text) {
+        function chip(parent, group, key, text, wd) {
             var b = parent.add("radiobutton", undefined, text), item = { b: b, group: group, key: key, text: text };
-            b.preferredSize.width = 72; b.helpTip = text;
+            b.preferredSize.width = wd || 72; b.helpTip = text;
             b.onClick = function () { pick(group, key); };
             chips.push(item);
             return item;
@@ -912,7 +926,7 @@
             if (caption) label(caption);
             for (k = 0; k < list.length; k++) {
                 if (k % perRow === 0) r = row(win);
-                chip(r, group, list[k].key, list[k].tag || list[k].name);
+                chip(r, group, list[k].key, list[k].tag || list[k].name, perRow > 4 ? 57 : 72);
             }
         }
         function syncChips() {
@@ -922,7 +936,7 @@
                 try { if (c.b.value !== on) c.b.value = on; } catch (e) { }
             }
         }
-        chipRows("look", [{ key: "rise", name: "Rise" }, { key: "throw", name: "Throw" }, { key: "tlead", name: "Type" }, { key: "soft", name: "Soft" }], 4, "VIDEO LOOKS");
+        chipRows("look", [{ key: "rise", name: "Rise" }, { key: "throw", name: "Throw" }, { key: "tlead", name: "Type" }, { key: "soft", name: "Soft" }, { key: "push", name: "Push" }], 5, "VIDEO LOOKS");
         chipRows("arrive", ARRIVE, 4, "IN");
         chipRows("leave", LEAVE, 4, "OUT");
         chipRows("colour", COLOURS, 4, "COLOUR");

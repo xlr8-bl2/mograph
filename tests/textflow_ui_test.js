@@ -22,7 +22,7 @@ let pass=0,fail=0;const ok=(c,m)=>{if(c)pass++;else{fail++;console.log('FAIL',m)
 const byType=t=>created.filter(x=>x.type===t);
 const dims=b=>Array.isArray(b.preferredSize)?b.preferredSize:[b.preferredSize.width,b.preferredSize.height];
 const chips=byType('radiobutton').filter(b=>b.onClick);
-ok(chips.length===4+8+6+5,'4 looks + 8 arrive + 6 leave + 5 colour chips: '+chips.length);
+ok(chips.length===5+8+6+6,'5 looks + 8 arrive + 6 leave + 6 colour choices: '+chips.length);
 const cv=byType('customButton').find(b=>dims(b)[1]===120);ok(!!cv&&!!cv.onDraw,'preview canvas exists');
 ok(typeof ctx.TextFlowTick==='function'||typeof ctx.$.global.TextFlowTick==='function','preview tick registered');
 // draw the preview at many times for every chip combination

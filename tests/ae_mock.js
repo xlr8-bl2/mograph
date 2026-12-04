@@ -13,9 +13,11 @@ class Prop{constructor(n,m,par){this.name=n;this.matchName=m||n;this.kids=[];thi
  addProperty(m){asked.add(m);const p=new Prop(m,m,this);this.kids.push(p);return p}
  remove(){const a=this.parentProp.kids;a.splice(a.indexOf(this),1)}
  setValue(v){this._v=v} get value(){return this._v}
- setValueAtTime(t,v){ if(this.matchName==='ADBE Text Percent Offset'&&Math.abs(v)>100)throw new Error('Value '+v+' out of range -100 to 100'); this.keys.push({t,v})} nearestKeyIndex(t){return this.keys.findIndex(k=>k.t===t)+1}
- setTemporalEaseAtKey(i,a,b){(this.eases=this.eases||[])[i]=[a,b]} setInterpolationTypeAtKey(i,a,b){(this.interp=this.interp||[])[i]=[a,b]} removeKey(){this.keys.shift()}
- valueAtTime(t){ if(!this.keys.length)return this._v; const k=this.keys; if(t<=k[0].t)return k[0].v; for(let i=1;i<k.length;i++){ if(t<=k[i].t){const f=(t-k[i-1].t)/(k[i].t-k[i-1].t);return k[i-1].v+(k[i].v-k[i-1].v)*f} } return k[k.length-1].v }
+ setValueAtTime(t,v){ if(this.matchName==='ADBE Text Percent Offset'&&Math.abs(v)>100)throw new Error('Value '+v+' out of range -100 to 100'); const ex=this.keys.find(k=>Math.abs(k.t-t)<1e-6); if(ex){ex.v=v;return} this.keys.push({t,v}); this.keys.sort((a,b)=>a.t-b.t)}
+ nearestKeyIndex(t){let b=0,d=1e9;this.keys.forEach((k,i)=>{if(Math.abs(k.t-t)<d){d=Math.abs(k.t-t);b=i}});return b+1}
+ keyTime(i){return this.keys[i-1].t} keyValue(i){return this.keys[i-1].v} setValueAtKey(i,v){this.keys[i-1].v=v}
+ setTemporalEaseAtKey(i,a,b){(this.eases=this.eases||[])[i]=[a,b]} setInterpolationTypeAtKey(i,a,b){(this.interp=this.interp||[])[i]=[a,b]} removeKey(i){this.keys.splice((i||1)-1,1)}
+ valueAtTime(t){ if(!this.keys.length)return this._v; const k=this.keys; if(t<=k[0].t)return k[0].v; for(let i=1;i<k.length;i++){ if(t<=k[i].t){const f=(t-k[i-1].t)/(k[i].t-k[i-1].t);const a=k[i-1].v,b=k[i].v;return Array.isArray(a)?a.map((x,j)=>x+(b[j]-x)*f):a+(b-a)*f} } return k[k.length-1].v }
 }
 class Layer{constructor(comp,kind){this.comp=comp;this.kind=kind;this.name=kind;this.threeDLayer=false;this.root=new Prop('root');this.inPoint=0;this.outPoint=10;this.startTime=0;}
  property(n){return this.root.property(n)} remove(){const a=this.comp.arr;a.splice(a.indexOf(this),1)}

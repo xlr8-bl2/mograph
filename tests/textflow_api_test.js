@@ -151,4 +151,29 @@ const pg=rg.layer.property('ADBE Transform Group').property('ADBE Position').key
 ok(pg.length>10&&pg[0].v[0]>pg[pg.length-1].v[0]+100,'grow: starts shifted right (only $500 visible), ends centred '+pg[0].v[0]+' > '+pg[pg.length-1].v[0]);
 ok(Math.abs(pg[pg.length-1].v[0]-960)<1e-6&&pg.every((k,i)=>i===0||k.t>pg[i-1].t),'grow: ends exactly at the centre, key times increase');
 const pn=TF.buildPhrase(comp,'then found it',St,o,0).layer.property('ADBE Transform Group').property('ADBE Position').keys;ok(pn.length===4,'looks without growth keep their 4 position keys');
+
+// ---- re-study of the video (v3.1)
+{
+ const P=(S,raw,t)=>{const m=TF.parseMarkup(raw),Pl=TF.plan(S,m),T=TF.timing(S,1,Pl);return TF.state(S,m,Pl,T,t)};
+ // line 1: every word lands on the gradient, then turns dark one after another (not only the marked word)
+ const R=TF.compose({look:'rise'});
+ const early=P(R,'Ever bought something',0.08),late=P(R,'Ever bought something',0.75);
+ ok(early.units[0].mix<0.2,'rise: Ever starts blue '+early.units[0].mix.toFixed(2));
+ ok(late.units.every(u=>u.mix>0.95),'rise: every word ends dark '+late.units.map(u=>u.mix.toFixed(1)).join(','));
+ const m1=P(R,'Ever bought something',0.3);const wm=[0,1,2].map(w=>m1.units.find(u=>u.w===w).mix);
+ ok(wm[0]>wm[1]&&wm[1]>=wm[2],'rise: the dark wave runs left to right '+wm.map(x=>x.toFixed(2)).join(','));
+ // line 3: whole words slide in from the right
+ const L3=TF.compose({look:'tlead'});const mk3=TF.parseMarkup('{$500} cheaper a week {later?}'),P3=TF.plan(L3,mk3),T3=TF.timing(L3,1,P3);
+ const wk=TF.state(L3,mk3,P3,T3,1.13).units.find(u=>u.w===3);ok(wk.dx>30,'tlead: "week" arrives from the right '+wk.dx.toFixed(1));
+ const wk2=TF.state(L3,mk3,P3,T3,1.5).units.find(u=>u.w===3);ok(Math.abs(wk2.dx)<1,'tlead: "week" settles '+wk2.dx.toFixed(2));
+ // line 4/5: been there. pushes we've all to the left, without fading it
+ const c5=new CompItem('c5',1920,1080);const o5=Object.assign({},o,{depth:false,start:0});
+ const sq=TF.buildSequence(c5,["@soft we've all","&1.04 @push been there."],{look:'rise',arrive:'rise',leave:'smear',colour:'bluedark'},o5);
+ const pos=sq.layers[0].property('ADBE Transform Group').property('ADBE Position');
+ const before=pos.valueAtTime(1.0)[0],after=pos.valueAtTime(1.3)[0];
+ ok(before-after>500&&before-after<540,'push: we\'ve all moves left by 520 px when been there. arrives: '+(before-after));
+ ok(sq.layers[0].outPoint===sq.layers[1].outPoint,'push: both leave together');
+ ok(sq.warnings.length===0,'push sequence: no warnings '+sq.warnings.join('|'));
+ ok(TF.parseChain('push')&&TF.parseChain('rise:wave'),'chain knows push and wave');
+}
 console.log(pass+' passed, '+fail+' failed');process.exit(fail?1:0);
