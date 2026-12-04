@@ -7,10 +7,10 @@
       Edge Light        white core of the light on the box edge.  YOUR KEYS: Trim Paths
                           End 0 -> 28 (light grows in), Offset (travels round the edge),
                           Start 0 -> 28 (light shrinks away).  Sparkles and halo follow it.
-      Edge Light Halo   wide blurred blue copy (follows Edge Light by expression)
-      Graph             the icon (pre-comp) with Glow (Intensity keyed: flares as it comes in)
-                          and CC Light Sweep (Center keyed: a light passes over it)
-      Box               the rounded rectangle (shape layer, no animation)
+      Edge Light Halo   wide blurred cyan copy (follows Edge Light by expression)
+      Graph             the icon (pre-comp) with CC Light Sweep (Center keyed: a light passes over it)
+                          and a blue glow (Drop Shadow Opacity keyed: flares as it comes in)
+      Box               the rounded rectangle (shape layer, no animation; soft card shadow)
       Background
     Pre-comp "Growth Arrow Graph":
       Bar 1..6    Scale 0 -> 100 % from the bottom edge, each starting as the line passes over it
@@ -18,16 +18,19 @@
       Arrow Head  Scale 0 -> 100 % as the line starts its last climb; Position follows the tip.
 
     Graph geometry is measured from the reference icon (six bars cut parallel to a 45-degree zigzag,
-    open two-stroke arrow head).  Light needs a dark background: for the original black-on-white look
-    set COLOR = [0, 0, 0] and BG = [1, 1, 1] (the light effects then show much less).      */
+    open two-stroke arrow head).  LIGHT_SCENE = true (default): white scene, black graph, blue/cyan light
+    made of soft coloured halos (they show on white).  LIGHT_SCENE = false: dark scene, additive light.  */
 (function () {
-    var COLOR = [0.86, 0.9, 0.97];  // graph colour (0-1 RGB): soft blue-white, so the light sweep reads on it
-    var BG = [0.03, 0.045, 0.085];  // background: deep navy (set BG = null for none)
+    var LIGHT_SCENE = true;         // true: white scene, black graph, coloured (blue) light.  false: dark scene, additive light
+    var COLOR = LIGHT_SCENE ? [0.06, 0.07, 0.09] : [0.86, 0.9, 0.97];   // graph colour (0-1 RGB)
+    var BG = LIGHT_SCENE ? [1, 1, 1] : [0.03, 0.045, 0.085];             // background (set BG = null for none)
     var SIZE = 1080, FPS = 30, DUR = 5;
     // the box and its light
     var BOX = [860, 680], BOX_R = 70;               // size and corner radius (comp pixels)
-    var BOX_FILL = [0.065, 0.085, 0.14], BOX_LINE = [0.16, 0.21, 0.32], BOX_LINE_W = 3;
-    var LIGHT = [0.4, 0.78, 1], LIGHT_B = [0.15, 0.42, 1];   // light colours (cyan core glow, blue outer)
+    var BOX_FILL = LIGHT_SCENE ? [0.975, 0.98, 0.99] : [0.065, 0.085, 0.14];
+    var BOX_LINE = LIGHT_SCENE ? [0.85, 0.875, 0.92] : [0.16, 0.21, 0.32], BOX_LINE_W = LIGHT_SCENE ? 2 : 3;
+    var LIGHT = LIGHT_SCENE ? [0.1, 0.72, 1] : [0.4, 0.78, 1];      // light colours: cyan
+    var LIGHT_B = LIGHT_SCENE ? [0.1, 0.36, 1] : [0.15, 0.42, 1];   //                and blue
     var LIGHT_LEN = 28;             // light length, % of the edge
     var LIGHT_LOOPS = 1.25;         // times round the box
     var SPARKS = 14;                // sparkles in the trail
@@ -192,9 +195,24 @@
         key(tr(L, "ADBE Scale"), tHead, [0, 0], tHead + HEAD_DUR, [100, 100]);
 
         // ================================================= main comp: background, box, lit graph, edge light, sparkles
+        // On a light scene light can't be ADDED (white + light = white), so every glow is a coloured soft halo:
+        // a Drop Shadow at distance 0 (works on white), blurred blue copies, blue/cyan sparkles, normal blending.
         var graph = c, gp = graph;
         c = app.project.items.addComp("Growth Arrow", SIZE, SIZE, 1, DUR, FPS);
         if (BG) { L = c.layers.addSolid(BG, "Background", SIZE, SIZE, 1); L.locked = true; }
+        function blend(E) { if (!LIGHT_SCENE) { try { E.blendingMode = BlendingMode.ADD; } catch (x) { } } }
+        function pct(p, x) { var m = 100; try { if (p.hasMax) m = p.maxValue; } catch (e) { } return x / 100 * m; }   // opacity in the effect's own range
+        // a soft coloured halo around the layer (Drop Shadow, distance 0); returns its opacity property
+        function halo(E, colour, softness, opacity) {
+            effect(E, "ADBE Drop Shadow", { "ADBE Drop Shadow-0001": colour, "ADBE Drop Shadow-0004": 0, "ADBE Drop Shadow-0005": softness });
+            var op = fxProp(E, "ADBE Drop Shadow", "ADBE Drop Shadow-0002");
+            if (op) op.setValue(pct(op, opacity));
+            return op;
+        }
+        function glow(E, radius, intensity) {
+            effect(E, "ADBE Glo2", { "ADBE Glo2-0002": 10, "ADBE Glo2-0003": radius, "ADBE Glo2-0004": intensity, "ADBE Glo2-0007": 2,
+                                     "ADBE Glo2-0012": LIGHT, "ADBE Glo2-0013": LIGHT_B });
+        }
 
         L = c.layers.addShape(); L.name = "Box";
         v = group(L, "Box");
@@ -204,53 +222,64 @@
         fill(v, BOX_FILL);
         stroke(v, BOX_LINE, BOX_LINE_W);
         tr(L, "ADBE Position").setValue([SIZE / 2, SIZE / 2]);
+        if (LIGHT_SCENE) {   // a soft card shadow so the box sits on the white
+            effect(L, "ADBE Drop Shadow", { "ADBE Drop Shadow-0001": [0.1, 0.18, 0.35], "ADBE Drop Shadow-0003": 180, "ADBE Drop Shadow-0004": 16, "ADBE Drop Shadow-0005": 60 });
+            var bo = fxProp(L, "ADBE Drop Shadow", "ADBE Drop Shadow-0002"); if (bo) bo.setValue(pct(bo, 16));
+        }
 
-        // the graph lights up as it comes in: glow flares when the head pops, a light sweeps across while it draws
+        // the graph lights up as it comes in: a blue glow flares when the head pops, a light sweeps across while it draws
         var tPop = LINE_START + LINE_DUR * lenTo(PTS[PTS.length - 2][0]) / tot, tEnd = LINE_START + LINE_DUR;
         L = c.layers.add(gp); L.name = "Graph";
-        effect(L, "ADBE Glo2", { "ADBE Glo2-0002": 35, "ADBE Glo2-0003": 40, "ADBE Glo2-0004": 0, "ADBE Glo2-0007": 2,
-                                 "ADBE Glo2-0012": LIGHT, "ADBE Glo2-0013": LIGHT_B });
-        var gi = fxProp(L, "ADBE Glo2", "ADBE Glo2-0004");
-        if (gi) { gi.setValueAtTime(LINE_START, 0.3); gi.setValueAtTime(tPop, 1.2); gi.setValueAtTime(tEnd + 0.15, 2.6); gi.setValueAtTime(tEnd + 0.9, 0.7); }
-        try {
+        try {   // light sweep first, so the glow takes the sweep's colour too
             effect(L, "CC Light Sweep", { "CC Light Sweep-0002": 25, "CC Light Sweep-0003": 2, "CC Light Sweep-0004": 90,
-                                          "CC Light Sweep-0005": 90, "CC Light Sweep-0006": 60, "CC Light Sweep-0007": 3, "CC Light Sweep-0008": LIGHT });
+                                          "CC Light Sweep-0005": 100, "CC Light Sweep-0006": 60, "CC Light Sweep-0007": 3, "CC Light Sweep-0008": LIGHT });
             var sc2 = fxProp(L, "CC Light Sweep", "CC Light Sweep-0001");
             if (sc2) { sc2.setValueAtTime(LINE_START + 0.2, [SIZE * 0.1, SIZE / 2]); sc2.setValueAtTime(tEnd + 0.5, [SIZE * 0.95, SIZE / 2]); }
         } catch (eSweep) { }   // CC Light Sweep missing: the glow alone still lights it
+        var gi;
+        if (LIGHT_SCENE) {   // keyed glow: faint while drawing, flare at the end, settle
+            halo(L, LIGHT_B, 40, 0);
+            gi = fxProp(L, "ADBE Drop Shadow", "ADBE Drop Shadow-0002");
+            if (gi) { gi.setValueAtTime(LINE_START, pct(gi, 15)); gi.setValueAtTime(tPop, pct(gi, 45)); gi.setValueAtTime(tEnd + 0.15, pct(gi, 95)); gi.setValueAtTime(tEnd + 0.9, pct(gi, 35)); }
+        } else {
+            glow(L, 40, 0);
+            gi = fxProp(L, "ADBE Glo2", "ADBE Glo2-0004");
+            if (gi) { gi.setValueAtTime(LINE_START, 0.3); gi.setValueAtTime(tPop, 1.2); gi.setValueAtTime(tEnd + 0.15, 2.6); gi.setValueAtTime(tEnd + 0.9, 0.7); }
+        }
 
         // the edge light: a bezier copy of the box edge (so sparkles can find points on it)
         var tOut = DUR - 0.4;
-        function edgeLayer(name, colour, width) {
+        function edgeLayer(name, strokes) {
             var E = c.layers.addShape(); E.name = name;
-            var ev = group(E, "Light");
+            var ev = group(E, "Light"), k;
             var ps = ev.addProperty("ADBE Vector Shape - Group"); ps.name = "Path";
             ps.property("ADBE Vector Shape").setValue(roundRect(BOX[0], BOX[1], BOX_R));
             ev.addProperty("ADBE Vector Filter - Trim").name = "Trim";
-            stroke(ev, colour, width, 2);
+            for (k = 0; k < strokes.length; k++) stroke(ev, strokes[k][0], strokes[k][1], 2);   // first stroke is drawn on top
             tr(E, "ADBE Position").setValue([SIZE / 2, SIZE / 2]);
-            try { E.blendingMode = BlendingMode.ADD; } catch (x) { }
+            blend(E);
             return E;
         }
         function trimOf(E, p) { return contents(E).property("Light").property("ADBE Vectors Group").property("Trim").property(p); }
 
-        L = edgeLayer("Edge Light Halo", LIGHT_B, 18);
+        L = edgeLayer("Edge Light Halo", [[LIGHT_SCENE ? LIGHT : LIGHT_B, 18]]);
         trimOf(L, "ADBE Vector Trim Start").expression = 'thisComp.layer("Edge Light").content("Light").content("Trim").start';
         trimOf(L, "ADBE Vector Trim End").expression = 'thisComp.layer("Edge Light").content("Light").content("Trim").end';
         trimOf(L, "ADBE Vector Trim Offset").expression = 'thisComp.layer("Edge Light").content("Light").content("Trim").offset';
         effect(L, "ADBE Gaussian Blur 2", { "ADBE Gaussian Blur 2-0001": 26, "ADBE Gaussian Blur 2-0003": 1 });
+        if (LIGHT_SCENE) tr(L, "ADBE Opacity").setValue(80);
 
-        L = edgeLayer("Edge Light", [1, 1, 1], 5);
+        // light scene: a thin white hot core inside a blue stroke reads as a neon light on white
+        L = edgeLayer("Edge Light", LIGHT_SCENE ? [[[1, 1, 1], 2], [LIGHT_B, 6]] : [[[1, 1, 1], 5]]);
         key(trimOf(L, "ADBE Vector Trim End"), LIGHT_IN, 0, LIGHT_IN + LIGHT_IN_DUR, LIGHT_LEN);
         key(trimOf(L, "ADBE Vector Trim Start"), tOut - LIGHT_OUT_DUR, 0, tOut, LIGHT_LEN);
         key(trimOf(L, "ADBE Vector Trim Offset"), LIGHT_IN, 0, tOut, 360 * LIGHT_LOOPS);
-        effect(L, "ADBE Glo2", { "ADBE Glo2-0002": 10, "ADBE Glo2-0003": 30, "ADBE Glo2-0004": 2.5, "ADBE Glo2-0007": 2,
-                                 "ADBE Glo2-0012": LIGHT, "ADBE Glo2-0013": LIGHT_B });
+        if (LIGHT_SCENE) halo(L, LIGHT, 22, 90); else glow(L, 30, 2.5);
 
         // sparkles: 4-point stars spread along the light from its head back, twinkling and jittering
         L = c.layers.addShape(); L.name = "Sparkles";
         tr(L, "ADBE Position").setValue([0, 0]); tr(L, "ADBE Anchor Point").setValue([0, 0]);   // groups in comp pixels
-        try { L.blendingMode = BlendingMode.ADD; } catch (x2) { }
+        blend(L);
         var SRC = 'var v = thisComp.layer("Edge Light").content("Light"), tr = v.content("Trim");\n' +
                   'var len = (tr.end - tr.start) / 100;\n';
         for (i = 0; i < SPARKS; i++) {
@@ -260,7 +289,7 @@
             star.property("ADBE Vector Star Points").setValue(4);
             star.property("ADBE Vector Star Outer Radius").setValue(i === 0 ? 34 : 14 + (i % 3) * 5);
             star.property("ADBE Vector Star Inner Radius").setValue(i === 0 ? 4 : 2.5);
-            fill(v, i % 3 === 1 ? LIGHT : [1, 1, 1]);
+            fill(v, LIGHT_SCENE ? (i % 3 === 1 ? LIGHT : LIGHT_B) : (i % 3 === 1 ? LIGHT : [1, 1, 1]));
             var gt = contents(L).property("Sparkle " + (i + 1)).property("ADBE Vector Transform Group");
             var I = 'var I = ' + i + ', N = ' + SPARKS + ';\n';
             gt.property("ADBE Vector Position").expression = I + SRC +
@@ -274,8 +303,7 @@
             gt.property("ADBE Vector Group Opacity").expression = I + SRC +
                 'len > 0.002 ? 100 * (1 - I / N) * (0.6 + 0.4 * Math.sin(time * 23 + I * 5)) : 0;';
         }
-        effect(L, "ADBE Glo2", { "ADBE Glo2-0002": 20, "ADBE Glo2-0003": 18, "ADBE Glo2-0004": 1.6, "ADBE Glo2-0007": 2,
-                                 "ADBE Glo2-0012": LIGHT, "ADBE Glo2-0013": LIGHT_B });
+        if (LIGHT_SCENE) halo(L, LIGHT, 14, 85); else glow(L, 18, 1.6);
 
         c.openInViewer();
     } catch (e) {
