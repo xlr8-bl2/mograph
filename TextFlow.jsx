@@ -980,64 +980,83 @@
             var u = AW[ch]; if (u === undefined) u = 556;
             return u / 1000 * (f.size || 12) * calibrate(g);
         }
-        function drawPreview() {
-            var g = ui.cv.graphics, w = ui.cv.size.width, h = ui.cv.size.height, pl = sampleLine(), S = composeFor(pl), mk = TF.parseMarkup(pl.text.replace(/\s*\/\/\s*/g, " ")), U = unitCount(mk, S.unit);
-            var P = TF.plan(S, mk), T = TF.timing(S, U, P), st = TF.state(S, mk, P, T, tNow), flags = accentFlags(mk, S.accent), gp = TF.gradPos(mk, flags);
-            var txt = mk.text, ch, base = 34, f0 = fontFor(g, base), tw = 0, c, k, x, ci, lay = st.layer, sc0 = lay.s / 100, dv = dirVec(S.dir, S.drift), kk, px, u, col, f, fs, passes, o, bl, al, pen, sx;
+        // Everything that only changes when the text, a choice or a slider changes is worked out once (prep) and
+        // reused; each frame then only asks the engine where every letter is at time t and draws it.
+        var prep = null;
+        function invalidate() { prep = null; }
+        function getPrep(g, w) {
+            if (prep && prep.w === w) return prep;
+            var pl = sampleLine(), S = composeFor(pl), mk = TF.parseMarkup(pl.text.replace(/\s*\/\/\s*/g, " ")), U = unitCount(mk, S.unit);
+            var P = TF.plan(S, mk), T = TF.timing(S, U, P), flags = accentFlags(mk, S.accent), txt = mk.text, base = 34, f0, tw = 0, c, wd = [];
+            f0 = fontFor(g, base);
             for (c = 0; c < txt.length; c++) tw += charW(g, txt.charAt(c), f0);
             base = Math.max(12, Math.min(40, base * (w - 28) / Math.max(1, tw)));
             f0 = fontFor(g, base); tw = 0;
-            for (c = 0; c < txt.length; c++) tw += charW(g, txt.charAt(c), f0);
-            kk = base / 90;      // comp px -> canvas px
-            g.newPath(); g.rectPath(0, 0, w, h); g.fillPath(g.newBrush(g.BrushType.SOLID_COLOR, [0.93, 0.91, 0.855, 1]));
+            for (c = 0; c < txt.length; c++) { wd.push(charW(g, txt.charAt(c), f0)); tw += wd[c]; }
+            prep = { w: w, S: S, mk: mk, P: P, T: T, gp: TF.gradPos(mk, flags), txt: txt, base: base, tw: tw, wd: wd, kk: base / 90, dv: dirVec(S.dir, S.drift),
+                bgBrush: g.newBrush(g.BrushType.SOLID_COLOR, [0.93, 0.91, 0.855, 1]), barBrush: g.newBrush(g.BrushType.SOLID_COLOR, [0.15, 0.38, 0.85, 1]) };
+            ui.life = T.life;
+            return prep;
+        }
+        function drawPreview() {
+            var g = ui.cv.graphics, w = ui.cv.size.width, h = ui.cv.size.height, Q = getPrep(g, w), S = Q.S, mk = Q.mk, P = Q.P, T = Q.T;
+            var st = TF.state(S, mk, P, T, tNow), gp = Q.gp, txt = Q.txt, base = Q.base, tw = Q.tw, wd = Q.wd, kk = Q.kk, dv = Q.dv;
+            var ch, c, k, x, ci, lay = st.layer, sc0 = lay.s / 100, px, u, col, f, fs, passes, bl, al, pen, sx, sy, a1;
+            g.newPath(); g.rectPath(0, 0, w, h); g.fillPath(Q.bgBrush);
             x = (w - tw * sc0) / 2; ci = 0;
             if (S.grow && P && mk.lines === 1) {   // typed text grows from the middle: keep the visible part centred
-                var rev = 0, run = 0, cc2, uu;
-                for (cc2 = 0; cc2 < txt.length; cc2++) {
-                    run += charW(g, txt.charAt(cc2), f0);
-                    if (txt.charAt(cc2) !== " ") { uu = st.units[ci++]; if (uu && tNow >= uu.ts && run > rev) rev = run; }
+                var rev = 0, run = 0, uu;
+                for (c = 0; c < txt.length; c++) {
+                    run += wd[c];
+                    if (txt.charAt(c) !== " ") { uu = st.units[ci++]; if (uu && tNow >= uu.ts && run > rev) rev = run; }
                 }
                 ci = 0;
                 x += (tw - Math.max(rev, 1)) / 2 * sc0;
             }
             for (c = 0; c < txt.length; c++) {
-                ch = txt.charAt(c);
-                if (ch === " ") { x += charW(g, ch, f0) * sc0; continue; }
-                u = st.units[ci++]; if (!u) { x += charW(g, ch, f0) * sc0; continue; }
-                fs = base * sc0 * u.sc; f = fontFor(g, fs);
-                col = colors.a;
-                if (S.gradient && u.acc && gp[u.li] >= 0) col = mixc(colors.a, colors.b, gp[u.li]);
-                if (u.mix > 0) col = mixc(col, colors.dark, u.mix);
-                px = charW(g, ch, f0) * sc0;
-                sx = x + (px - charW(g, ch, f)) / 2 + u.dx * kk + dv[0] * lay.y * kk;
-                bl = Math.max(u.bx, u.by); al = clamp(u.op, 0, 1);
+                ch = txt.charAt(c); px = wd[c] * sc0;
+                if (ch === " ") { x += px; continue; }
+                u = st.units[ci++]; if (!u) { x += px; continue; }
+                al = clamp(u.op, 0, 1);
                 if (al > 0.01) {
-                    passes = bl > 1.5 ? [[0, 0], [u.bx * 0.45, 0], [-u.bx * 0.45, 0], [0, u.by * 0.45], [0, -u.by * 0.45]] : [[0, 0]];
-                    for (k = 0; k < passes.length; k++) {
-                        pen = g.newPen(g.PenType.SOLID_COLOR, [col[0], col[1], col[2], passes.length > 1 ? al * 0.34 : al], 1);
-                        g.drawString(ch, pen, sx + passes[k][0] * kk * sc0, h * 0.5 - fs * 0.62 + (u.dy + dv[1] * lay.y) * kk + passes[k][1] * kk * sc0, f);
-                    }
+                    fs = base * sc0 * u.sc; f = fontFor(g, fs);
+                    col = colors.a;
+                    if (S.gradient && u.acc && gp[u.li] >= 0) col = mixc(colors.a, colors.b, gp[u.li]);
+                    if (u.mix > 0) col = mixc(col, colors.dark, u.mix);
+                    sx = x + (px - charW(g, ch, f)) / 2 + u.dx * kk + dv[0] * lay.y * kk;
+                    sy = h * 0.5 - fs * 0.62 + (u.dy + dv[1] * lay.y) * kk;
+                    bl = Math.max(u.bx, u.by);
+                    if (bl > 1.5) {   // blur = a few faint offset copies; three are enough while it is light
+                        passes = bl > 8 ? [[0, 0], [u.bx * 0.45, 0], [-u.bx * 0.45, 0], [0, u.by * 0.45], [0, -u.by * 0.45]] : [[0, 0], [u.bx * 0.4, u.by * 0.4], [-u.bx * 0.4, -u.by * 0.4]];
+                        a1 = al * (passes.length > 3 ? 0.34 : 0.45);
+                    } else { passes = [[0, 0]]; a1 = al; }
+                    pen = g.newPen(g.PenType.SOLID_COLOR, [col[0], col[1], col[2], a1], 1);
+                    for (k = 0; k < passes.length; k++) g.drawString(ch, pen, sx + passes[k][0] * kk * sc0, sy + passes[k][1] * kk * sc0, f);
                 }
                 x += px;
             }
             // timeline hint
-            g.newPath(); g.rectPath(0, h - 3, w * clamp(tNow / T.life, 0, 1), 3); g.fillPath(g.newBrush(g.BrushType.SOLID_COLOR, [0.15, 0.38, 0.85, 1]));
-            ui.life = T.life;
+            g.newPath(); g.rectPath(0, h - 3, w * clamp(tNow / T.life, 0, 1), 3); g.fillPath(Q.barBrush);
         }
         ui.cv.onDraw = function () { try { drawPreview(); } catch (e) { } };
         ui.cv.onClick = function () { playing = !playing; T0 = now() - tNow * 1000; };
         ui.scrub.onChanging = ui.scrub.onChange = function () { playing = false; tNow = (ui.scrub.value / 1000) * (ui.life || 1); redraw(); };
-        // 12 frames per second is plenty for a preview and keeps weak machines cool
+        // ~30 frames per second; the next frame is booked from when this one started, so slow drawing does not
+        // stretch the gap between frames, and time always comes from the clock so the motion never slows down.
+        var lastScrub = -1;
         $.global.TextFlowTick = function () {
+            var t0 = now(), wait;
             try {
-                if (!alive || !ui.cv.visible && !(host instanceof Panel)) return;
+                if (!alive) return;
                 if (playing) {
-                    tNow = (now() - T0) / 1000;
-                    if (tNow > (ui.life || 1) + 0.5) { T0 = now(); tNow = 0; lineNo++; }
-                    try { ui.scrub.value = clamp(tNow / (ui.life || 1), 0, 1) * 1000; } catch (e1) { }
+                    tNow = (t0 - T0) / 1000;
+                    if (tNow > (ui.life || 1) + 0.5) { T0 = t0; tNow = 0; lineNo++; invalidate(); }
                     redraw();
+                    var sv = Math.round(clamp(tNow / (ui.life || 1), 0, 1) * 50) * 20;   // the scrub bar only moves in 2 % steps
+                    if (sv !== lastScrub) { lastScrub = sv; try { ui.scrub.value = sv; } catch (e1) { } }
                 }
-                app.scheduleTask("TextFlowTick()", 80, false);
+                wait = playing ? Math.max(5, 33 - (now() - t0)) : 150;
+                app.scheduleTask("TextFlowTick()", wait, false);
             } catch (e) { alive = false; }
         };
         try { app.scheduleTask("TextFlowTick()", 200, false); } catch (e3) { }
@@ -1054,7 +1073,7 @@
         ui.speed = slider("Speed", 40, 300, 100, function (v) { return Math.round(v) + "%"; });
         ui.strength = slider("Strength", 0, 200, 100, function (v) { return Math.round(v) + "%"; });
         ui.hold = slider("Hold", 0, 40, 5, function (v) { return (Math.round(v) / 10) + " s"; });
-        function restart() { playing = true; T0 = now(); tNow = 0; lineNo = 0; redraw(); }
+        function restart() { invalidate(); playing = true; T0 = now(); tNow = 0; lineNo = 0; redraw(); }
 
         ui.go = win.add("button", undefined, "ANIMATE");
         ui.msg = win.add("statictext", undefined, "Type your text, pick a look, press ANIMATE.", { multiline: true });
@@ -1145,7 +1164,7 @@
         };
 
         win.layout.layout(true);
-        win.onResizing = win.onResize = function () { this.layout.resize(); };
+        win.onResizing = win.onResize = function () { this.layout.resize(); invalidate(); };
         win.onClose = function () { alive = false; };
         return win;
     }
