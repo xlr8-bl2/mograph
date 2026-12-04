@@ -14,7 +14,7 @@ class Prop{constructor(n,m,par){this.name=n;this.matchName=m||n;this.kids=[];thi
  remove(){const a=this.parentProp.kids;a.splice(a.indexOf(this),1)}
  setValue(v){this._v=v} get value(){return this._v}
  setValueAtTime(t,v){ if(this.matchName==='ADBE Text Percent Offset'&&Math.abs(v)>100)throw new Error('Value '+v+' out of range -100 to 100'); this.keys.push({t,v})} nearestKeyIndex(t){return this.keys.findIndex(k=>k.t===t)+1}
- setTemporalEaseAtKey(){} removeKey(){this.keys.shift()}
+ setTemporalEaseAtKey(i,a,b){(this.eases=this.eases||[])[i]=[a,b]} setInterpolationTypeAtKey(i,a,b){(this.interp=this.interp||[])[i]=[a,b]} removeKey(){this.keys.shift()}
  valueAtTime(t){ if(!this.keys.length)return this._v; const k=this.keys; if(t<=k[0].t)return k[0].v; for(let i=1;i<k.length;i++){ if(t<=k[i].t){const f=(t-k[i-1].t)/(k[i].t-k[i-1].t);return k[i-1].v+(k[i].v-k[i-1].v)*f} } return k[k.length-1].v }
 }
 class Layer{constructor(comp,kind){this.comp=comp;this.kind=kind;this.name=kind;this.threeDLayer=false;this.root=new Prop('root');this.inPoint=0;this.outPoint=10;this.startTime=0;}
@@ -27,7 +27,7 @@ class CompItem{constructor(n,w,h){this.name=n;this.width=w;this.height=h;this.ar
   addCamera:()=>{const L=new CameraLayer(c,'cam');c.arr.unshift(L);return L},addSolid:()=>{const L=new Layer(c,'solid');c.arr.push(L);return L}}}
  get numLayers(){return this.arr.length} layer(i){return this.arr[i-1]} remove(){}}
 const ctx={app:{project:{items:{addComp:(n,w,h)=>new CompItem(n,w,h)}},settings:{haveSetting:()=>false},beginUndoGroup(){},endUndoGroup(){}},
- CompItem,TextLayer,CameraLayer,KeyframeEase:function(a,b){this.s=a;this.i=b},PropertyValueType:{TwoD_SPATIAL:1,ThreeD_SPATIAL:2},
+ CompItem,TextLayer,CameraLayer,KeyframeEase:function(a,b){this.speed=a;this.influence=b},KeyframeInterpolationType:{LINEAR:'L',BEZIER:'B'},PropertyValueType:{TwoD_SPATIAL:1,ThreeD_SPATIAL:2},
  ParagraphJustification:{CENTER_JUSTIFY:1},Date,Math,Array,String,parseFloat,parseInt,isNaN};
 ctx.$={global:ctx};ctx.thisObj={};vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'..','TextFlow.jsx'),'utf8'),ctx);
@@ -38,7 +38,7 @@ ok(mk.text==='Just smart shopping\rmade simple.','markup text');ok(mk.words.leng
 ok(mk.lines===2&&mk.nch===mk.text.replace('\r','').length,'nch excludes line break '+mk.nch);
 // full self-test through the API mock
 const rep=ctx.TextFlow.selfTest();console.log(rep);
-ok(/8? ?\/ ?9|9 \/ 9/.test(rep.split('\n').pop())||rep.indexOf('9 / 9')>=0,'all looks passed');
+ok(/(\d+) \/ \1 looks/.test(rep)&&rep.indexOf('FAIL')<0,'all looks passed');
 // detailed checks
 const comp=new CompItem('c',1920,1080);
 const base=ctx.TextFlow.fromBase;
@@ -101,4 +101,31 @@ const bad=[...asked].filter(x=>!VALID.has(x));ok(bad.length===0,'unknown match n
 // curve for preview
 const c=TF.curve(S1,3,9);ok(c.scale.length===61&&c.units.length===3&&Math.abs(c.scale[0]-100)<1e-9,'curve data');
 const c4=TF.curve(S0,1,9);ok(Math.abs(c4.scale[0]-136)<1e-9,'throw curve starts 136');
+// ---- settle throw: 4 keys, linear glide, fast accelerating exit, far end
+const P=name=>TF.fromBase(TF.presets().filter(p=>p.key===name)[0],{});
+const St=P('throw');ok(St.settle===1&&St.depth===1,'throw preset uses settle + depth');
+const r6=TF.buildPhrase(comp,'then found it',St,o,0);ok(r6.warnings.length===0,'throw no warnings '+r6.warnings);
+const p6=r6.layer.property('ADBE Transform Group').property('ADBE Position');
+ok(p6.keys.length===4,'settle throw has 4 position keys');
+const sc6=p6.keys.map(k=>zoom/(zoom+k.v[2])*100);
+ok(Math.abs(sc6[0]-136)<1e-6&&Math.abs(sc6[1]-100)<1e-6&&sc6[2]<60&&sc6[3]<25,'scale 136 > 100 > far > very far '+sc6.map(v=>v.toFixed(0)));
+ok(p6.keys[3].t-p6.keys[2].t<=0.13&&p6.keys[1].t<=0.14,'entrance and exit are both fast');
+ok(p6.interp&&p6.interp[2][1]==='L'&&p6.interp[3][0]==='L'&&p6.interp[3][1]==='B','drift segment is linear (A out, B in)');
+ok(Math.abs(p6.eases[4][0][2].speed)>1000&&p6.eases[4][0][2].influence<40,'exit arrives at speed with low influence');
+const vz=(i)=>Math.abs(p6.keys[i+1].v[2]-p6.keys[i].v[2])/(p6.keys[i+1].t-p6.keys[i].t);
+ok(vz(2)>vz(1)*4,'exit is much faster than the glide');
+// ---- lead letters ($500 cheaper...)
+const Sl=P('tlead');const r7=TF.buildPhrase(comp,'$500 cheaper a week {later?}',Sl,o,0);ok(r7.warnings.length===0,'lead no warnings '+r7.warnings);
+const an7=r7.layer.property('ADBE Text Properties').property('ADBE Text Animators').kids.filter(a=>a.name==='TF Enter');
+ok(an7.length===2,'lead + type enter animators');
+const ls=an7[0].property('ADBE Text Selectors').kids[0];ok(Math.abs(ls.property('ADBE Text Percent End').value-100*4/22)<1e-9,'lead covers first word only');
+const ts=an7[1].property('ADBE Text Selectors').kids;ok(ts.length===18,'remaining letters typed one by one '+ts.length);
+const k0=ts[0].property('ADBE Text Range Advanced').property('ADBE Text Selector Max Amount').keys;ok(k0[0].t>=Sl.leadRamp-1e-9,'typing starts after the lead lands');
+// ---- inX slide
+const Sw=P('whisper');const r8=TF.buildPhrase(comp,"We've all been there.",Sw,o,0);ok(r8.warnings.length===0,'whisper no warnings');
+const en8=r8.layer.property('ADBE Text Properties').property('ADBE Text Animators').kids.filter(a=>a.name==='TF Enter')[0];
+ok(en8.property('ADBE Text Animator Properties').kids.filter(k=>k.matchName==='ADBE Text Position 3D')[0].value[0]>0,'inX moves words in sideways');
+// preview curve follows the new throw
+const cT=TF.curve(St,1,9),mn=Math.min.apply(null,cT.scale);ok(Math.abs(cT.scale[0]-136)<1e-9&&mn<25,'throw preview ends far '+mn.toFixed(1));
+const cL=TF.curve(Sl,22,9,4);ok(cL.units[0].in1<=Sl.leadRamp+1e-9&&cL.units[5].in0>Sl.leadRamp,'lead preview: first word lands before typing');
 console.log(pass+' passed, '+fail+' failed');process.exit(fail?1:0);

@@ -34,23 +34,35 @@
     // dir 1 straight, 2 up, 3 down, 4 left, 5 right (drift = px at 1080p).  Times in seconds.
     var DEF = {
         unit: 2, order: 1, stagger: 0.13, ramp: 0.28,
-        inBlurX: 18, inBlurY: 18, inRise: 36, inScale: 100,
+        inBlurX: 18, inBlurY: 18, inRise: 36, inX: 0, inScale: 100,
         exitDur: 0.17, exitStagger: 0, outBlurX: 20, outBlurY: 8, outRise: 0, outScale: 90,
         swNow: 1, swDelay: 0.15, swDur: 0.32, gradient: 1, accent: "marked",
         layerIn: 0.14, layerOut: 0.17, startScale: 100, endScale: 88, exitScale: 82,
-        dir: 1, drift: 0, tilt: 0, hold: 0.35, size: 1, settle: 1, depth: 0
+        dir: 1, drift: 0, tilt: 0, hold: 0.35, size: 1, settle: 1, depth: 0,
+        lead: 0, leadScale: 135, leadBlur: 22, leadRamp: 0.13
     };
+    // Looks measured from the reference video (30 fps, frame by frame):
+    //  rise    phrase 1 "Ever bought something": words rise one by one, accent blue then turning dark
+    //  throw   phrase 2 "then found it": arrives big + blurred and sharpens in ~0.13 s, glides away on Z
+    //          (136% > 100% > ~55%) with a slight rise, then snaps away accelerating to ~20% in ~0.12 s
+    //  tlead   phrase 3 "$500 cheaper a week later?": first word throws in blurred, the rest types in
+    //  whisper phrase 4 "We've all been there.": grey words arrive with horizontal motion blur, slide in
     var PRESETS = [
-        { key: "rise", name: "Words Rise (blue to dark)", unit: 2, stagger: 0.13, ramp: 0.28, layerIn: 0.01, hold: 0.35 },
-        { key: "throw", name: "Camera Throw (near to far)", unit: 4, ramp: 0.13, inBlurX: 22, inBlurY: 22, inRise: 0, outBlurX: 24, outBlurY: 12, outScale: 100,
-          swNow: 0, accent: "all", layerIn: 0.13, startScale: 136, endScale: 62, exitScale: 50, dir: 2, drift: 120, hold: 0.8, settle: 0, depth: 1 },
-        { key: "floor", name: "Thrown Away (up the Y axis, tilted)", unit: 4, ramp: 0.15, inBlurX: 20, inBlurY: 20, inRise: 0, outBlurX: 26, outBlurY: 14, outScale: 100,
-          swNow: 0, accent: "all", layerIn: 0.16, layerOut: 0.2, startScale: 150, endScale: 40, exitScale: 28, dir: 2, drift: 240, tilt: 58, hold: 0.9, settle: 0, depth: 1 },
+        { key: "rise", name: "Words Rise (blue to dark)", unit: 2, stagger: 0.13, ramp: 0.28, layerIn: 0.01, hold: 0.35,
+          endScale: 82, exitScale: 46, layerOut: 0.14, exitDur: 0.14, outBlurX: 26, outBlurY: 14 },
+        { key: "throw", name: "Camera Throw (near to far)", unit: 4, ramp: 0.13, inBlurX: 22, inBlurY: 22, inRise: 0, outBlurX: 30, outBlurY: 16, outScale: 100,
+          swNow: 0, accent: "all", layerIn: 0.13, layerOut: 0.12, exitDur: 0.12, startScale: 136, endScale: 54, exitScale: 20, dir: 2, drift: 70, hold: 0.8, depth: 1 },
+        { key: "floor", name: "Thrown Away (up the Y axis, tilted)", unit: 4, ramp: 0.15, inBlurX: 20, inBlurY: 20, inRise: 0, outBlurX: 30, outBlurY: 18, outScale: 100,
+          swNow: 0, accent: "all", layerIn: 0.16, layerOut: 0.14, exitDur: 0.14, startScale: 150, endScale: 38, exitScale: 14, dir: 2, drift: 150, tilt: 58, hold: 0.9, depth: 1 },
+        { key: "tlead", name: "Throw + Type ($500 cheaper...)", unit: 1, stagger: 0.055, ramp: 0.1, lead: 1, leadScale: 135, leadBlur: 22, leadRamp: 0.13, inBlurX: 8, inBlurY: 8, inRise: 0,
+          swNow: 0, gradient: 0, accent: "marked", exitDur: 0.2, outBlurX: 20, outBlurY: 10, outScale: 100, layerIn: 0.01, layerOut: 0.2, endScale: 100, exitScale: 100, hold: 0.9 },
         { key: "type", name: "Typewriter (letters)", unit: 1, stagger: 0.07, ramp: 0.12, inBlurX: 8, inBlurY: 8, inRise: 0, outBlurX: 14, outBlurY: 6, outScale: 96,
           swNow: 0, gradient: 1, exitDur: 0.15, layerIn: 0.01, layerOut: 0.15, endScale: 94, exitScale: 90, hold: 0.9 },
-        { key: "wthrow", name: "Words Throw (rise + camera throw)", unit: 2, stagger: 0.1, ramp: 0.22, inBlurX: 16, inBlurY: 16, inRise: 24, outBlurX: 22, outBlurY: 10, outScale: 100,
-          swNow: 0, accent: "all", layerIn: 0.3, startScale: 122, endScale: 66, exitScale: 54, dir: 2, drift: 90, hold: 0.7, settle: 0, depth: 1 },
-        { key: "slide", name: "Big Slide (close-up, streak exit)", unit: 2, stagger: 0.08, ramp: 0.3, inBlurX: 30, inBlurY: 4, inRise: 0, exitDur: 0.22, outBlurX: 60, outBlurY: 0, outScale: 100,
+        { key: "whisper", name: "Slide Blur (grey words)", unit: 2, stagger: 0.2, ramp: 0.22, inBlurX: 40, inBlurY: 0, inRise: 0, inX: 70, exitDur: 0.14, outBlurX: 60, outBlurY: 0, outScale: 100,
+          swNow: 0, gradient: 0, accent: "none", layerIn: 0.01, layerOut: 0.14, endScale: 96, exitScale: 94, hold: 0.7 },
+        { key: "wthrow", name: "Words Throw (rise + camera throw)", unit: 2, stagger: 0.1, ramp: 0.22, inBlurX: 16, inBlurY: 16, inRise: 24, outBlurX: 30, outBlurY: 14, outScale: 100,
+          swNow: 0, accent: "all", layerIn: 0.3, layerOut: 0.12, exitDur: 0.12, startScale: 122, endScale: 58, exitScale: 22, dir: 2, drift: 60, hold: 0.7, depth: 1 },
+        { key: "slide", name: "Big Slide (close-up, streak exit)", unit: 2, stagger: 0.08, ramp: 0.3, inBlurX: 30, inBlurY: 4, inRise: 0, exitDur: 0.2, outBlurX: 60, outBlurY: 0, outScale: 100,
           swDelay: 0.1, swDur: 0.25, gradient: 0, layerIn: 0.01, layerOut: 0.2, endScale: 100, exitScale: 100, dir: 4, drift: 140, hold: 1.1, size: 2.3 },
         { key: "logo", name: "Logo Reveal (big letters)", unit: 1, stagger: 0.09, ramp: 0.22, inBlurX: 12, inBlurY: 12, inRise: 0, exitDur: 0.2, outBlurX: 10, outBlurY: 10, outScale: 100,
           swNow: 0, gradient: 0, accent: "none", layerIn: 0.01, layerOut: 0.2, endScale: 100, exitScale: 100, hold: 1.6, size: 2 },
@@ -61,6 +73,7 @@
     ];
     (function () { var i, p, k; for (i = 0; i < PRESETS.length; i++) { p = copy(DEF); for (k in PRESETS[i]) p[k] = PRESETS[i][k]; PRESETS[i] = p; } })();
 
+    TF.presets = function () { return PRESETS; };
     function loadUserPresets() {
         var out = [], names = "", arr, i, raw, parts, j, kv, p;
         try { if (app.settings.haveSetting(SETTINGS, "names")) names = app.settings.getSetting(SETTINGS, "names"); } catch (e) { }
@@ -120,15 +133,18 @@
     }
 
     // all times relative to the layer in point
-    TF.timing = function (S, U) {
-        var st = S.unit !== 4 && U > 1 && S.stagger > 0.001;
+    function leadLetters(S, mk) { return (S.lead && S.unit === 1 && mk.words.length >= 2) ? mk.words[1].l0 : 0; }
+    TF.timing = function (S, U, lw) {
+        lw = lw || 0;
+        var R = U - lw, st = S.unit !== 4 && R > 1 && S.stagger > 0.001;
         var es = S.unit !== 4 && U > 1 && S.exitStagger > 0.001;
         var pu = U <= 24;   // one selector per unit = exact timing; many units fall back to a flowing Offset
-        var enterD = st ? (pu ? (U - 1) * S.stagger + Math.max(0.02, S.ramp) : U * S.stagger) : Math.max(0.02, S.ramp);
+        var leadD = lw > 0 ? Math.max(0.02, S.leadRamp) + 0.05 : 0;
+        var enterD = leadD + (st ? (pu ? (R - 1) * S.stagger + Math.max(0.02, S.ramp) : R * S.stagger) : Math.max(0.02, S.ramp));
         var exitD = es ? (pu ? (U - 1) * S.exitStagger + Math.max(0.02, S.exitDur) : U * S.exitStagger) : Math.max(0.02, S.exitDur);
         var life = enterD + Math.max(0, S.hold) + exitD;
         var inD = Math.min(S.layerIn, life * 0.4), outD = Math.min(S.layerOut, life * 0.4);
-        return { st: st, es: es, pu: pu, enterD: enterD, exitD: exitD, life: life, inD: inD, outD: outD, tA: inD, tB: life - outD, settle: S.settle !== 0 };
+        return { st: st, es: es, pu: pu, lw: lw, leadD: leadD, enterD: enterD, exitD: exitD, life: life, inD: inD, outD: outD, tA: inD, tB: life - outD, settle: S.settle !== 0 };
     };
     function dirVec(dir, mag) {
         return dir === 2 ? [0, -mag] : (dir === 3 ? [0, mag] : (dir === 4 ? [-mag, 0] : (dir === 5 ? [mag, 0] : [0, 0])));
@@ -136,11 +152,12 @@
 
     // curve data for the preview: same numbers the keyframes use
     function ease3(x) { x = clamp(x, 0, 1); return 1 - Math.pow(1 - x, 3); }
-    TF.curve = function (S, U, rows) {
-        var T = TF.timing(S, U), out = { T: T, units: [], scale: [], y: [] }, i, N = 60, t, s, y, x, R = Math.max(1, Math.min(rows || 10, U)), dv = dirVec(S.dir, S.drift), uI, in0, in1, ex0, ex1;
+    TF.curve = function (S, U, rows, lw) {
+        var T = TF.timing(S, U, lw), out = { T: T, units: [], scale: [], y: [] }, i, N = 60, t, s, y, x, R = Math.max(1, Math.min(rows || 10, U)), dv = dirVec(S.dir, S.drift), uI, in0, in1, ex0, ex1;
         for (i = 0; i < R; i++) {
             uI = R === U ? i : Math.floor(i * U / R);
-            in0 = T.st ? uI * S.stagger : 0; in1 = T.st ? in0 + Math.max(S.ramp, S.stagger) : T.enterD;
+            if (lw && uI < lw) { in0 = 0; in1 = S.leadRamp; }
+            else { in0 = T.leadD + (T.st ? (uI - (lw || 0)) * S.stagger : 0); in1 = T.st ? in0 + S.ramp : T.enterD; }
             ex0 = T.life - T.exitD + (T.es ? uI * S.exitStagger : 0); ex1 = Math.min(T.life, ex0 + S.exitDur);
             out.units.push({ in0: in0, in1: Math.min(in1, T.enterD), ex0: ex0, ex1: ex1 });
         }
@@ -152,7 +169,7 @@
             }
             else if (t < T.tA) { x = ease3(t / Math.max(0.001, T.tA)); s = S.startScale + (100 - S.startScale) * x; y = 0; }
             else if (t <= T.tB) { x = (t - T.tA) / Math.max(0.001, T.tB - T.tA); s = 100 + (S.endScale - 100) * x; y = x; }
-            else { x = (t - T.tB) / Math.max(0.001, T.outD); s = S.endScale + (S.exitScale - S.endScale) * x * x; y = 1 + 0.12 * x; }
+            else { x = (t - T.tB) / Math.max(0.001, T.outD); s = S.endScale + (S.exitScale - S.endScale) * x * x * x; y = 1 + 0.12 * x; }
             out.scale.push(s); out.y.push(y * (dv[1] !== 0 ? dv[1] : dv[0]));
         }
         return out;
@@ -220,20 +237,21 @@
     // Fast motion graphs: entrances start at full speed and land softly (low out / high in influence),
     // exits start soft and leave at full speed.
     var E_IN = [1, 8, 90, 1];      // first key out=8 | last key in=90
-    var E_OUT = [1, 90, 8, 1];     // first key out=90 | last key in=8
+    var E_OUT = [1, 35, 18, 1];    // exits leave quickly: soft start, fast accelerating finish
 
     // one selector per unit, each keyframed on its own (exact stagger, fade time and easing)
-    function perUnitKeys(A, bo, U, ranks, t0, delayStep, dur, entering, warn) {
+    function perUnitKeys(A, bo, U, ranks, t0, delayStep, dur, entering, warn, u0) {
         var u, sel, m, d;
-        for (u = 0; u < U; u++) {
-            sel = selOf(A, u === 0 ? 1 : 2);
+        u0 = u0 || 0;
+        for (u = u0; u < U; u++) {
+            sel = selOf(A, u === u0 ? 1 : 2);
             trySet(warn, entering ? "enter keys" : "exit keys", function () {
                 sel.property("ADBE Text Percent Start").setValue(100 * u / U);
                 sel.property("ADBE Text Percent End").setValue(100 * (u + 1) / U);
             });
             adv(sel, "ADBE Text Range Type2", bo, warn);
             adv(sel, "ADBE Text Selector Smoothness", 0, warn);
-            d = ranks[u] * delayStep;
+            d = ranks[u - u0] * delayStep;
             (function (sel, d) {
                 trySet(warn, entering ? "enter keys" : "exit keys", function () {
                     m = advProp(sel, "ADBE Text Selector Max Amount");
@@ -277,6 +295,7 @@
     }
 
     function addAnimators(L, S, mk, t0, T, U, accMode, colors, kH) {
+        var lw = T.lw || 0, R = U - lw;
         var warn = [], A, sel, i, W = Math.max(1, mk.words.length), flags = accentFlags(mk, accMode), bo = basedOn(S.unit);
         var fwd = S.order !== 2, rnd = S.order === 3, aMin = -1, aMax = -1, anyDark = false, first = true, w, tx;
         // gradient: accent A -> B across the accent span (selector Shape = Ramp Up)
@@ -299,14 +318,29 @@
             animProps(A, [["ADBE Text Fill Color", colors.dark.slice(0, 3)]], warn);
             for (w = 0; w < mk.words.length; w++) { if (flags[w]) continue; addDarkWord(A, first, mk, w, W, S, t0, T, warn); first = false; }
         }
+        // lead: the first word is thrown in big and blurred, the rest then types
+        if (lw > 0) {
+            A = newAnimator(L, "TF Enter");
+            animProps(A, [["ADBE Text Opacity", 0], ["ADBE Text Scale 3D", [S.leadScale, S.leadScale, S.leadScale]],
+                ["ADBE Text Blur", [S.leadBlur * kH, S.leadBlur * kH]]], warn);
+            sel = selOf(A, 1);
+            trySet(warn, "enter keys", function () {
+                sel.property("ADBE Text Percent Start").setValue(0);
+                sel.property("ADBE Text Percent End").setValue(100 * lw / U);
+                adv(sel, "ADBE Text Range Type2", 2, warn);
+                adv(sel, "ADBE Text Selector Smoothness", 0, warn);
+                amountKeys(sel, t0, Math.max(0.02, S.leadRamp), true);
+            });
+            dropIfBroken(A, warn, "TF Enter");
+        }
         // enter
         A = newAnimator(L, "TF Enter");
-        animProps(A, [["ADBE Text Opacity", 0], ["ADBE Text Position 3D", [0, S.inRise * kH, 0]],
+        animProps(A, [["ADBE Text Opacity", 0], ["ADBE Text Position 3D", [S.inX * kH, S.inRise * kH, 0]],
             ["ADBE Text Scale 3D", [S.inScale, S.inScale, S.inScale]], ["ADBE Text Blur", [S.inBlurX * kH, S.inBlurY * kH]]], warn);
         sel = selOf(A, 1);
         adv(sel, "ADBE Text Range Type2", bo, warn);
-        if (T.st && T.pu) {
-            perUnitKeys(A, bo, U, TF.unitRanks(U, S.order, 1), t0, S.stagger, Math.max(0.02, S.ramp), true, warn);
+        if ((T.st || lw > 0) && T.pu) {
+            perUnitKeys(A, bo, R + lw, TF.unitRanks(R, S.order, 1), t0 + T.leadD, T.st ? S.stagger : 0, Math.max(0.02, S.ramp), true, warn, lw);
         } else if (T.st) {
             adv(sel, "ADBE Text Selector Smoothness", clamp(100 * S.ramp / S.stagger / 4, 20, 60), warn);
             if (rnd) { adv(sel, "ADBE Text Randomize Order", 1, warn); adv(sel, "ADBE Text Random Seed", 1, warn); }
@@ -395,14 +429,50 @@
             if (is3) p.push(depth ? z0 + zOf(s) : z0);
             return p;
         }
-        // key table: time, scale, legacy drift fraction, ease in / out influence
-        ks = settle ? [[t0, S.startScale, 0, 0, 6], [tA, 100, 0, 92, 25], [tB, S.endScale, 1, 55, 72], [tC, S.exitScale, 1.12, 8, 0]]
-                    : [[t0, S.startScale, 0, 0, 5], [tB, S.endScale, 1, 90, 75], [tC, S.exitScale, 1.12, 8, 0]];
-        if (moves && !depth) for (i = 0; i < ks.length; i++) key(sc, ks[i][0], sv(ks[i][1]), ks[i][3], ks[i][4]);
-        if (drifts || (moves && depth)) for (i = 0; i < ks.length; i++) { f = frac(ks[i][1], ks[i][2]); key(pos, ks[i][0], pv(drifts ? f : 0, ks[i][1]), ks[i][3], ks[i][4]); }
+        // key table: time, scale, legacy drift fraction
+        ks = settle ? [[t0, S.startScale, 0], [tA, 100, 0], [tB, S.endScale, 1], [tC, S.exitScale, 1.12]]
+                    : [[t0, S.startScale, 0], [tB, S.endScale, 1], [tC, S.exitScale, 1.12]];
+        function apply(prop, vals) {
+            var n = ks.length, i, idx, spd = [], sp, spatial = false;
+            for (i = 0; i < n; i++) prop.setValueAtTime(ks[i][0], vals[i]);
+            try { spatial = (prop.propertyValueType === PropertyValueType.TwoD_SPATIAL || prop.propertyValueType === PropertyValueType.ThreeD_SPATIAL); } catch (e) { }
+            function seg(i) {   // speed of segment i -> i+1, per dimension (a magnitude for spatial properties)
+                var a = vals[i], b = vals[i + 1], dt = Math.max(0.001, ks[i + 1][0] - ks[i][0]), r = [], d, m = 0;
+                if (a.length === undefined) { a = [a]; b = [b]; }
+                for (d = 0; d < a.length; d++) { r.push((b[d] - a[d]) / dt); m += Math.pow(r[d], 2); }
+                return spatial ? [Math.sqrt(m)] : r;
+            }
+            function sc2(v, k) { var r = [], d; for (d = 0; d < v.length; d++) r.push(v[d] * k); return r; }
+            function es(i, inS, inI, outS, outI, linIn, linOut) {
+                var a = [], b = [], d, dims = inS.length;
+                idx = prop.nearestKeyIndex(ks[i][0]);
+                try {
+                    for (d = 0; d < dims; d++) { a.push(new KeyframeEase(inS[d], inI)); b.push(new KeyframeEase(outS[d], outI)); }
+                    prop.setTemporalEaseAtKey(idx, a, b);
+                } catch (e1) { }
+                if (linIn || linOut) {
+                    try { prop.setInterpolationTypeAtKey(idx, linIn ? KeyframeInterpolationType.LINEAR : KeyframeInterpolationType.BEZIER, linOut ? KeyframeInterpolationType.LINEAR : KeyframeInterpolationType.BEZIER); } catch (e2) { }
+                }
+            }
+            for (i = 0; i < n - 1; i++) spd.push(seg(i));
+            if (settle) {
+                // 0 -> A: thrown in fast, braking hard | A -> B: steady glide (linear) | B -> C: slow start, accelerating snap away
+                es(0, sc2(spd[0], 0), 1, sc2(spd[0], 2.5), 20, false, false);
+                es(1, spd[0], 85, spd[1], 85, false, true);
+                es(2, spd[1], 85, spd[1], 45, true, false);
+                es(3, sc2(spd[2], 2.6), 22, sc2(spd[2], 0), 1, false, false);
+            } else {
+                es(0, sc2(spd[0], 0), 1, sc2(spd[0], 1.8), 25, false, false);
+                es(1, spd[0], 85, spd[1], 40, false, false);
+                es(2, sc2(spd[1], 2.6), 22, sc2(spd[1], 0), 1, false, false);
+            }
+        }
+        function valsFor(fn) { var r = [], i; for (i = 0; i < ks.length; i++) r.push(fn(i)); return r; }
+        if (moves && !depth) apply(sc, valsFor(function (i) { return sv(ks[i][1]); }));
+        if (drifts || (moves && depth)) apply(pos, valsFor(function (i) { return pv(drifts ? frac(ks[i][1], ks[i][2]) : 0, ks[i][1]); }));
         if (tilt) {
             xr = tr.property("ADBE Rotate X");
-            for (i = 0; i < ks.length; i++) key(xr, ks[i][0], i === 0 || (settle && i === 1) ? 0 : S.tilt * (i === ks.length - 1 ? 1.12 : 1), ks[i][3], ks[i][4]);
+            apply(xr, valsFor(function (i) { return (i === 0 || (settle && i === 1)) ? 0 : S.tilt * (i === ks.length - 1 ? 1.12 : 1); }));
         }
     }
 
@@ -425,7 +495,7 @@
 
     TF.buildPhrase = function (comp, raw, S, o, start) {
         var mk = TF.parseMarkup(raw), kH = comp.height / 1080, accMode = o.accentMode || S.accent;
-        var U = unitCount(mk, S.unit), T = TF.timing(S, U), L, warn;
+        var U = unitCount(mk, S.unit), lw = U <= 24 ? leadLetters(S, mk) : 0, T = TF.timing(S, U, lw), L, warn;
         L = makeTextLayer(comp, mk.text, o, (o.size || 90) * S.size);
         L.startTime = 0;
         L.inPoint = start; L.outPoint = start + T.life;
@@ -470,10 +540,10 @@
 
     // re-style existing text layers
     TF.convertLayer = function (comp, L, S, o) {
-        var txt = String(L.property("ADBE Text Properties").property("ADBE Text Document").value.text), mk = TF.parseMarkup(txt), U = unitCount(mk, S.unit), T = TF.timing(S, U), kH = comp.height / 1080, warn, t0 = L.inPoint;
+        var txt = String(L.property("ADBE Text Properties").property("ADBE Text Document").value.text), mk = TF.parseMarkup(txt), U = unitCount(mk, S.unit), lw = U <= 24 ? leadLetters(S, mk) : 0, T = TF.timing(S, U, lw), kH = comp.height / 1080, warn, t0 = L.inPoint;
         cleanLayer(L);
         if (L.outPoint - L.inPoint < T.life) L.outPoint = L.inPoint + T.life;
-        else T = TF.timing(copy2(S, { hold: L.outPoint - L.inPoint - T.enterD - T.exitD }), U);
+        else T = TF.timing(copy2(S, { hold: L.outPoint - L.inPoint - T.enterD - T.exitD }), U, lw);
         warn = addAnimators(L, S, mk, t0, T, U, o.accentMode || S.accent, o.colors, kH);
         trySet(warn, "motion", function () { motion(comp, L, S, t0, T, kH, !!S.depth); });
         return warn.concat(verifyLayer(L, T, t0));
@@ -536,7 +606,7 @@
         function row(parent) { var g = parent.add("group"); g.orientation = "row"; g.alignChildren = ["left", "center"]; g.spacing = 5; return g; }
         function refresh() { try { ui.cv.notify("onDraw"); ui.cv.hide(); ui.cv.show(); } catch (e) { } }
 
-        ui.text = win.add("edittext", undefined, "Ever bought {something}\nthen found it\n$500 cheaper a week {later?}\nWe've all {been there.}\nJust smart shopping // {made simple.}", { multiline: true, scrollable: true });
+        ui.text = win.add("edittext", undefined, "@rise Ever bought {something}\n@throw then found it\n@tlead $500 cheaper a week {later?}\n@whisper We've all been there.", { multiline: true, scrollable: true });
         ui.text.preferredSize = [300, 64];
 
         for (i = 0; i < presets.length; i++) names.push(presets[i].name);
@@ -558,10 +628,10 @@
             };
             return b;
         }
-        ui.sA = swatch("a", "Accent"); ui.sB = swatch("b", "To"); ui.sD = swatch("dark", "Dark"); ui.sG = swatch("bg", "Bg");
+        ui.sA = swatch("a", "Accent"); ui.sB = swatch("b", "To"); ui.sD = swatch("dark", "Dark");
 
-        function slider(label, mn, mx, val, fmt) {
-            var g = row(win), l = g.add("statictext", undefined, label), s, t;
+        function slider(label, mn, mx, val, fmt, parent) {
+            var g = row(parent || win), l = g.add("statictext", undefined, label), s, t;
             l.preferredSize.width = 52;
             s = g.add("slider", undefined, val, mn, mx); s.preferredSize.width = 190;
             t = g.add("statictext", undefined, fmt(val)); t.preferredSize.width = 46;
@@ -571,22 +641,37 @@
         ui.speed = slider("Speed", 40, 300, 100, function (v) { return Math.round(v) + "%"; });
         ui.throwK = slider("Throw", 0, 200, 100, function (v) { return Math.round(v) + "%"; });
         ui.blurK = slider("Blur", 0, 200, 100, function (v) { return Math.round(v) + "%"; });
-        ui.tilt = slider("Tilt", 0, 75, 0, function (v) { return Math.round(v) + "°"; });
         ui.hold = slider("Hold", 0, 40, 8, function (v) { return (Math.round(v) / 10) + " s"; });
 
-        var dr = row(win);
+        ui.go = win.add("button", undefined, "ANIMATE");
+        ui.more = win.add("button", undefined, "More options  +");
+        ui.pan = win.add("group"); ui.pan.orientation = "column"; ui.pan.alignChildren = ["fill", "top"]; ui.pan.spacing = 5; ui.pan.visible = false;
+        var P = ui.pan;
+
+        var dr = row(P);
         ui.unit = dr.add("dropdownlist", undefined, ["Letters", "Words", "Lines", "Whole phrase"]);
         ui.dir = dr.add("dropdownlist", undefined, ["Straight away", "Up & away", "Down & away", "Left", "Right"]);
         ui.acc = dr.add("dropdownlist", undefined, ["Marked {}", "All accent", "No accent"]);
         ui.unit.preferredSize.width = 84; ui.dir.preferredSize.width = 98; ui.acc.preferredSize.width = 84;
         ui.unit.onChange = ui.dir.onChange = ui.acc.onChange = function () { refresh(); };
-
-        var kr = row(win);
+        ui.tilt = slider("Tilt", 0, 75, 0, function (v) { return Math.round(v) + "\u00B0"; }, P);
+        var kr = row(P);
         ui.depth = kr.add("checkbox", undefined, "3D depth (real Z throw)"); ui.bgc = kr.add("checkbox", undefined, "Light background"); ui.bgc.value = true;
-
-        ui.go = win.add("button", undefined, "ANIMATE");
-        var br = row(win);
+        var cr2 = row(P); cr2.add("statictext", undefined, "Background");
+        (function () {
+            var b = cr2.add("customButton", [0, 0, 26, 18]); b.preferredSize = [26, 18];
+            b.onDraw = function () { try { var gr = this.graphics; gr.newPath(); gr.rectPath(0, 0, 26, 18); gr.fillPath(gr.newBrush(gr.BrushType.SOLID_COLOR, colors.bg)); } catch (e) { } };
+            b.onClick = function () { var v = $.colorPicker(rgbInt(colors.bg)); if (v >= 0) { colors.bg = intRGB(v); try { b.notify("onDraw"); b.hide(); b.show(); } catch (e) { } } };
+        })();
+        var br = row(P);
         ui.save = br.add("button", undefined, "Save look"); ui.test = br.add("button", undefined, "Self-test");
+        ui.more.onClick = function () {
+            ui.pan.visible = !ui.pan.visible;
+            try { ui.pan.maximumSize.height = ui.pan.visible ? 10000 : 0; } catch (e0) { }
+            ui.more.text = ui.pan.visible ? "Fewer options  \u2212" : "More options  +";
+            try { win.layout.layout(true); } catch (e1) { }
+        };
+        try { ui.pan.maximumSize.height = 0; } catch (e2) { }
         ui.msg = win.add("statictext", undefined, "Select text layers to restyle them, or just press Animate.", { multiline: true });
         ui.msg.preferredSize = [300, 32];
 
@@ -610,7 +695,7 @@
         }
 
         function drawPreview() {
-            var g = ui.cv.graphics, w = ui.cv.size.width, h = ui.cv.size.height, S = look(), mk = sample(), U = unitCount(mk, S.unit), c = TF.curve(S, U, 9), T = c.T;
+            var g = ui.cv.graphics, w = ui.cv.size.width, h = ui.cv.size.height, S = look(), mk = sample(), U = unitCount(mk, S.unit), lw = U <= 24 ? leadLetters(S, mk) : 0, c = TF.curve(S, U, 9, lw), T = c.T;
             var x0 = 10, x1 = w - 10, topH = 70, rows = c.units.length, rh = Math.max(3, Math.min(10, (topH - 8) / rows - 1)), i, y, u, k;
             var base0 = topH + 8, ch = h - base0 - 16, smax = 100, smin = 100, ym = 0, dk = colors.dark;
             function X(t) { return x0 + (x1 - x0) * t / T.life; }
