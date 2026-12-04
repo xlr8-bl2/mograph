@@ -1,679 +1,481 @@
 /*
- GridForge 2.0 - visual grid builder for After Effects 2020 (v17.0)+
+ GridForge 3.0 - grid engine for After Effects 2020 (v17.0)+   (free; same workflow as a one-null grid builder)
  Install: copy to  Scripts/ScriptUI Panels/GridForge.jsx  -> Window > GridForge.jsx
 
- Select layers (or select nothing to get placeholder tiles), shape the grid on the three tabs while
- the preview redraws live, drag the preview slider to scrub the animation, press BUILD GRID.
-
-   Layout  grid / circle / spiral / sphere / tunnel / wave / scatter / stairs, columns, gap, radius,
-           brick shift, rotation, "fit to frame"
-   Look    size, depth steps, twist, facing (camera / outward / inward), size gradient and variation,
-           random offset, shuffle
-   Motion  pop / fade / rise / spin / fly-in / depth drop / wave pulse, order (centre-out, random,
-           left-right, ...), stagger, hold, exit, and MORPH into a second layout
-
- Everything is written as plain values and real keyframes on the layers (parented to one "Grid n"
- null that moves / rotates / scales the whole grid). There are no expressions anywhere, so nothing
- can throw an expression error and the grid is as light as it can possibly be on slow machines.
- Build again on the same layers to change the grid: old keyframes are replaced.
+ CREATE   select layers (any type), pick a mode, press CREATE GRID.  The layers are parented to one
+          control null ("Grid 1") and placed by expressions.  Nothing animates on its own.
+ ANIMATE  select the Grid null and keyframe its controls in Effect Controls (F3).  Move / rotate / scale
+          the null itself to move the whole grid.  Every layer stays yours: its own Position, Rotation,
+          Orientation, Scale and Opacity still work and are ADDED on top of the grid (keyframe them freely).
+ MODES    Rectangular (Columns, Spacing X/Y)   Radial (Spread, Radius)
+          Path (Shape: your own mask on the Grid null, Ellipse, Rectangle, Polygon, Star; Scale X/Y, Points,
+                Trim Start / End, Path Progress, Path Spread)
+          Spherical (Radius, Focus Target - turns the sphere to bring that layer to the front, Pitch / Yaw)
+          Morph (all of the above + Transition: 1 Rectangular  2 Radial  3 Path  4 Spherical)
+ ALL      Grid Rotation (turns the layout, layers stay upright), Twist X/Y/Z, Stagger (+ Stagger Axis),
+          Global Opacity, Scale by Position (Off / Linear / Ripple: Scale Front, Back, Falloff, Linear
+          Direction, Ripple Focus), Z Depth, Z Anchor, Orientation (Forward, Screen, Center, Path,
+          Inward, Outward), Shuffle, Random Offset, Random Seed
+ PROXIMITY  ADD EFFECTOR makes an "Effector" null: layers near it are pushed (Prox Push; negative pulls),
+          scaled, rotated, faded, or turn to look at it.  Animate the effector to sweep the grid.
+ PANEL    grid list + Duplicate / Delete / Refresh, Change to (keeps your settings and keyframes),
+          layer list: Up / Down / Remove / Add selected / Replace, Bake to keys.
+          DELETE leaves every layer exactly where it is now as plain values (the grid is "locked in").
  Plain ES3 ExtendScript.
 */
 (function (thisObj) {
-
+    var TITLE = "GridForge 3";
+    var MODES = ["Rectangular", "Radial", "Path", "Spherical", "Morph"];
+    var TAG = "// GridForge rig";
     var GF = {};
-    var TITLE = "GridForge";
-    var SETTINGS = "GridForge2";
 
-    function num(v, d) { var n = parseFloat(v); return isNaN(n) ? d : n; }
-    function clamp(x, a, b) { return Math.min(b, Math.max(a, x)); }
-    function copy(o) { var k, r = {}; for (k in o) r[k] = o[k]; return r; }
-    function now() { return new Date().getTime(); }
-    function isComp(c) { return c && (c instanceof CompItem); }
-    function lerp(a, b, t) { return a + (b - a) * t; }
-    function smooth(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
-    function rad(d) { return d * Math.PI / 180; }
-    function deg(r) { return r * 180 / Math.PI; }
-    // tiny deterministic generator (ES3 safe, no Math.imul)
-    function rng(seed) {
-        var s = (Math.abs(Math.floor(seed * 7919 + 13)) % 2147483646) + 1;
-        return function () { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
-    }
+    function comp() { var c = app.project.activeItem; return (c && c instanceof CompItem) ? c : null; }
+    function needComp() { var c = comp(); if (!c) throw new Error("open a composition first (click in its timeline)."); return c; }
+    function tg(L) { return L.property("ADBE Transform Group"); }
+    function fxOf(L) { return L.property("ADBE Effect Parade"); }
+    function isGrid(L) { try { return L.nullLayer && fxOf(L).property("Grid Mode") !== null; } catch (e) { return false; } }
+    function isAsset(L) { return !(L instanceof CameraLayer) && !(L instanceof LightLayer) && !L.nullLayer && (L instanceof AVLayer || L instanceof ShapeLayer || L instanceof TextLayer); }
+    function box(L, t) { try { return L.sourceRectAtTime(t, false); } catch (e) { return { left: 0, top: 0, width: L.width || 100, height: L.height || 100 }; } }
+    function isRigged(L) { try { return String(tg(L).property("ADBE Position").expression).indexOf(TAG) === 0; } catch (e) { return false; } }
+    function slotOf(L) { var m = /I = (\d+)/.exec(String(tg(L).property("ADBE Position").expression)); return m ? parseInt(m[1], 10) : 0; }
 
-    // ----------------------------------------------------------------- settings
-    var LAYOUTS = ["Grid", "Circle", "Spiral", "Sphere", "Tunnel", "Wave", "Scatter", "Stairs"];
-    var ANIMS = ["None", "Pop", "Fade", "Rise", "Spin", "Fly in", "Depth drop", "Wave pulse"];
-    var ORDERS = ["Index", "Centre out", "Edges in", "Random", "Left to right", "Top to bottom", "Diagonal", "Last to first"];
-    var ORIENTS = ["Face camera", "Outward", "Inward"];
-
-    var DEF = {
-        layout: 1, cols: 0, gap: 12, radius: 0, rowShift: 0, rot: 0, fit: 1, count: 24,
-        size: 100, zStep: 0, twist: 0, orient: 1, scaleGrad: 0, scaleVar: 0, posRand: 0, shuffle: 0, seed: 1,
-        anim: 2, order: 2, spread: 1.2, dur: 0.6, hold: 1, pulse: 40, exit: 0, morph: 0, moveDur: 1.2
+    // ------------------------------------------------------------------ controls on the Grid null
+    // [name, kind, default, items]   kind: s slider, a angle, c checkbox, d dropdown, l layer
+    var ORIENT = ["Forward", "Screen", "Center", "Path", "Inward", "Outward"];
+    var GROUPS = {
+        head: [["Grid Mode", "d", 1, MODES]],
+        rect: [["Columns", "s", 4], ["Spacing X", "s", 300], ["Spacing Y", "s", 300]],
+        radial: [["Spread", "s", 12], ["Radial Radius", "s", 450]],
+        path: [["Shape", "d", 2, ["Custom (first mask on the Grid null)", "Ellipse", "Rectangle", "Polygon", "Star"]],
+               ["Path Scale X", "s", 900], ["Path Scale Y", "s", 600], ["Polygon Points", "s", 5],
+               ["Trim Start", "s", 0], ["Trim End", "s", 100], ["Path Progress", "s", 0], ["Path Spread", "s", 0]],
+        sphere: [["Sphere Radius", "s", 450], ["Focus Target", "s", 1], ["Pitch", "a", 0], ["Yaw", "a", 0]],
+        morph: [["Transition", "s", 1]],
+        common: [["Grid Rotation", "a", 0], ["Twist X", "a", 0], ["Twist Y", "a", 0], ["Twist Z", "a", 0],
+                 ["Stagger", "a", 0], ["Stagger Axis", "d", 1, ["XYZ", "X", "Y", "Z"]], ["Global Opacity", "s", 100],
+                 ["Scale by Position", "d", 1, ["Off", "Linear", "Ripple"]], ["Scale Front", "s", 100], ["Scale Back", "s", 100],
+                 ["Scale Falloff", "s", 50], ["Linear Direction", "a", 90], ["Ripple Focus", "s", 1],
+                 ["Z Depth", "s", 0], ["Z Anchor", "s", 1],
+                 ["Orientation", "d", 1, ORIENT], ["Shuffle", "c", 0], ["Random Offset", "s", 0], ["Random Seed", "s", 1]],
+        prox: [["Effector", "l", 0], ["Prox Radius", "s", 400], ["Prox Falloff", "s", 50], ["Prox Push", "s", 150],
+               ["Prox Scale", "s", 100], ["Prox Rotation", "a", 0], ["Prox Opacity", "s", 100], ["Prox Look At", "c", 0]]
     };
-    var PRESETS = [
-        { name: "Classic Grid", s: { layout: 1, gap: 14, anim: 2, order: 2 } },
-        { name: "Tight Mosaic", s: { layout: 1, gap: 0, anim: 3, order: 4, spread: 1.6 } },
-        { name: "Brick Wall", s: { layout: 1, gap: 8, rowShift: 50, anim: 4, order: 6, spread: 1.4 } },
-        { name: "Ring", s: { layout: 2, gap: 10, anim: 2, order: 1, spread: 1.4 } },
-        { name: "Spiral Galaxy", s: { layout: 3, gap: 6, anim: 2, order: 2, spread: 2 } },
-        { name: "Globe", s: { layout: 4, gap: 10, orient: 2, anim: 2, order: 4, spread: 1.6, count: 80 } },
-        { name: "Tunnel", s: { layout: 5, gap: 12, orient: 3, anim: 7, order: 1, spread: 1.6, count: 80 } },
-        { name: "Wave Carpet", s: { layout: 6, gap: 6, anim: 8, order: 5, spread: 2, pulse: 60, count: 60 } },
-        { name: "Scatter Burst", s: { layout: 7, gap: 20, anim: 6, order: 2, spread: 1.2, count: 40 } },
-        { name: "Stairs", s: { layout: 8, gap: 10, zStep: 160, anim: 4, order: 6, spread: 1.4, count: 36 } },
-        { name: "Grid to Globe (morph)", s: { layout: 1, morph: 4, orient: 1, anim: 2, order: 2, count: 60, hold: 0.6 } },
-        { name: "Ring to Grid (morph)", s: { layout: 2, morph: 1, anim: 2, order: 1, count: 30, hold: 0.6 } }
-    ];
-    function withDefaults(o) { var r = copy(DEF), k; for (k in o) r[k] = o[k]; return r; }
+    var MODE_GROUPS = [["rect"], ["radial"], ["path"], ["sphere"], ["rect", "radial", "path", "sphere", "morph"]];
 
-    function saveUser(name, G) {
-        var k, s = [], names = "", arr, i, f = false;
-        for (k in DEF) s.push(k + "=" + G[k]);
-        app.settings.saveSetting(SETTINGS, "p_" + name, s.join(";"));
-        try { if (app.settings.haveSetting(SETTINGS, "names")) names = app.settings.getSetting(SETTINGS, "names"); } catch (e) { }
-        arr = names ? names.split("|") : [];
-        for (i = 0; i < arr.length; i++) if (arr[i] === name) f = true;
-        if (!f) arr.push(name);
-        app.settings.saveSetting(SETTINGS, "names", arr.join("|"));
-    }
-    function loadUser() {
-        var out = [], names = "", arr, i, parts, j, kv, s;
-        try { if (app.settings.haveSetting(SETTINGS, "names")) names = app.settings.getSetting(SETTINGS, "names"); } catch (e) { return out; }
-        arr = names ? names.split("|") : [];
-        for (i = 0; i < arr.length; i++) {
-            if (!arr[i]) continue;
+    function addControl(G, spec, val) {
+        var fx = fxOf(G), name = spec[0], kind = spec[1], e, m;
+        if (fx.property(name)) return;
+        if (kind === "d") {   // Dropdown Menu Control where this AE has it, otherwise a slider with the same name
             try {
-                parts = app.settings.getSetting(SETTINGS, "p_" + arr[i]).split(";"); s = {};
-                for (j = 0; j < parts.length; j++) { kv = parts[j].split("="); if (kv.length > 1) s[kv[0]] = num(kv[1], DEF[kv[0]]); }
-                out.push({ name: arr[i], s: s });
-            } catch (e2) { }
+                e = fx.addProperty("ADBE Dropdown Control");
+                m = e.property(1).setPropertyParameters(spec[3]);
+                m.propertyGroup(1).name = name;
+                m.setValue(val);
+                return;
+            } catch (x) { try { if (e) e.remove(); } catch (y) { } }
+            kind = "s";
         }
-        return out;
+        e = fx.addProperty(kind === "a" ? "ADBE Angle Control" : kind === "c" ? "ADBE Checkbox Control" : kind === "l" ? "ADBE Layer Control" : "ADBE Slider Control");
+        e.name = name;   // set it now: the next add makes this handle invalid
+        if (kind !== "l") e.property(1).setValue(val);
+    }
+    function addGroups(G, groups, defaults) {
+        var g, i, spec;
+        for (g = 0; g < groups.length; g++)
+            for (i = 0; i < GROUPS[groups[g]].length; i++) {
+                spec = GROUPS[groups[g]][i];
+                addControl(G, spec, defaults.hasOwnProperty(spec[0]) ? defaults[spec[0]] : spec[2]);
+            }
     }
 
-    // ------------------------------------------------------------------- layouts
-    // env: {W,H,kH, cw,ch}  cw/ch = native size of one cell (px at 100%).  Positions are offsets from the
-    // comp centre in px.  rz = z rotation (deg).  look = point the layer faces away from (for 3D facing).
-    function autoCols(N, G, px, py, env) {
-        var c = Math.round(Math.sqrt(N * (env.W / env.H) * (py / px)));
-        return clamp(c, 1, N);
-    }
-    function rotXY(p, a) { var c = Math.cos(a), s = Math.sin(a); return [p[0] * c - p[1] * s, p[0] * s + p[1] * c]; }
+    // ------------------------------------------------------------------ the rig expressions
+    // shared library; every property starts with it (%I% = this layer's index in the grid, %N% = count)
+    var LIB = [
+        TAG,
+        'var C = thisLayer.parent, I = %I%, N = %N%, PI = Math.PI;',
+        'function s(n, d) { try { return C.effect(n)(1).value; } catch (e) { return d; } }',
+        'var M = Math.round(s("Grid Mode", 1)), seed = s("Random Seed", 1);',
+        'function slot(i) {   // Shuffle: a seeded permutation of the places',
+        '  if (!s("Shuffle", 0)) return i;',
+        '  seedRandom(seed * 7919 + i, true); var mine = random(), cnt = 0, k, rk;',
+        '  for (k = 0; k < N; k++) { seedRandom(seed * 7919 + k, true); rk = random(); if (rk < mine || (rk == mine && k < i)) cnt++; }',
+        '  return cnt;',
+        '}',
+        'function rect(j) {',
+        '  var cols = Math.max(1, Math.round(s("Columns", 4))), rows = Math.ceil(N / cols), c = j % cols, r = Math.floor(j / cols);',
+        '  return [(c - (cols - 1) / 2) * s("Spacing X", 300), (r - (rows - 1) / 2) * s("Spacing Y", 300), 0];',
+        '}',
+        'function radial(j) {',
+        '  var S = Math.max(1, s("Spread", N)), a = 2 * PI * j / S, R = s("Radial Radius", 450);',
+        '  return [Math.sin(a) * R, -Math.cos(a) * R, 0, a + PI / 2];',
+        '}',
+        'function shapePts(sh) {',
+        '  var W = s("Path Scale X", 900) / 2, H = s("Path Scale Y", 600) / 2, P = Math.max(3, Math.round(s("Polygon Points", 5))), pts = [], i, a, n, q;',
+        '  if (sh == 3) return [[-W, -H], [W, -H], [W, H], [-W, H]];',
+        '  n = sh == 4 ? P : sh == 5 ? P * 2 : 96;',
+        '  for (i = 0; i < n; i++) { a = -PI / 2 + 2 * PI * i / n; q = (sh == 5 && i % 2) ? 0.45 : 1; pts.push([Math.cos(a) * W * q, Math.sin(a) * H * q]); }',
+        '  return pts;',
+        '}',
+        'function onPoly(pts, u) {   // closed polyline, u = 0..1 of its length -> [x, y, tangent angle]',
+        '  var Ls = [], tot = 0, i, a, b, d, f;',
+        '  for (i = 0; i < pts.length; i++) { b = pts[(i + 1) % pts.length]; d = length(pts[i], b); Ls.push(d); tot += d; }',
+        '  d = u * tot;',
+        '  for (i = 0; i < pts.length; i++) {',
+        '    if (d <= Ls[i] || i == pts.length - 1) { a = pts[i]; b = pts[(i + 1) % pts.length]; f = Ls[i] ? Math.min(1, d / Ls[i]) : 0;',
+        '      return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, Math.atan2(b[1] - a[1], b[0] - a[0])]; }',
+        '    d -= Ls[i];',
+        '  }',
+        '}',
+        'function pathU(j) {',
+        '  var ts = s("Trim Start", 0) / 100, te = s("Trim End", 100) / 100, sp = s("Path Spread", 0) / 100, pr = s("Path Progress", 0) / 100;',
+        '  var cnt = (te - ts >= 0.9999) ? N : Math.max(1, N - 1), v = j * (sp > 0 ? sp : 1 / cnt) + pr;',
+        '  if (v > 1 || v < 0) v -= Math.floor(v);',
+        '  return ts + (te - ts) * v;',
+        '}',
+        'function path(j) {',
+        '  var u = pathU(j), sh = Math.round(s("Shape", 2)), r;',
+        '  if (sh == 1) { try { var mp = C.mask(1).maskPath, p = mp.pointOnPath(u), tn = mp.tangentOnPath(u), ap = C.transform.anchorPoint;',
+        '    return [p[0] - ap[0], p[1] - ap[1], 0, Math.atan2(tn[1], tn[0])]; } catch (e) { sh = 2; } }',
+        '  r = onPoly(shapePts(sh), u);',
+        '  return [r[0], r[1], 0, r[2]];',
+        '}',
+        'function unit(j) {   // even points on a sphere',
+        '  var yy = N > 1 ? 1 - 2 * (j + 0.5) / N : 0, rr = Math.sqrt(Math.max(0, 1 - yy * yy)), a = j * 2.399963;',
+        '  return [Math.sin(a) * rr, -yy, -Math.cos(a) * rr];',
+        '}',
+        'function aim(j) {   // the yaw / pitch that bring point j to the front',
+        '  var d = unit(j), th = Math.atan2(d[0], -d[2]), z = -d[0] * Math.sin(th) + d[2] * Math.cos(th);',
+        '  return [th, Math.atan2(-d[1], -z)];',
+        '}',
+        'function wrap(a) { while (a > PI) a -= 2 * PI; while (a < -PI) a += 2 * PI; return a; }',
+        'function sphere(j) {',
+        '  var R = s("Sphere Radius", 450), F = Math.max(1, Math.min(N, s("Focus Target", 1))) - 1, fa = Math.floor(F), fb = Math.min(N - 1, fa + 1), f = F - fa;',
+        '  var A = aim(slot(fa)), B = aim(slot(fb)), th = A[0] + wrap(B[0] - A[0]) * f, ph = A[1] + wrap(B[1] - A[1]) * f, d = unit(j);',
+        '  var x = d[0] * Math.cos(th) + d[2] * Math.sin(th), z = -d[0] * Math.sin(th) + d[2] * Math.cos(th), y = d[1];',
+        '  return [x * R, (y * Math.cos(ph) - z * Math.sin(ph)) * R, (y * Math.sin(ph) + z * Math.cos(ph)) * R];',
+        '}',
+        'function base(m, j) { return m == 2 ? radial(j) : m == 3 ? path(j) : m == 4 ? sphere(j) : rect(j); }',
+        'function layout(i) {   // -> [x, y, z, angle, mode] around the Grid null\'s anchor',
+        '  var j = slot(i), p, m = M, a, b, f, T, ta, tb;',
+        '  if (M == 5) { T = Math.max(1, Math.min(4, s("Transition", 1))); ta = Math.floor(T); tb = Math.min(4, ta + 1); f = T - ta;',
+        '    a = base(ta, j); b = base(tb, j); m = f < 0.5 ? ta : tb;',
+        '    p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, f < 0.5 ? a[3] : b[3]]; }',
+        '  else p = base(M, j);',
+        '  if (m != 4) { var g = s("Grid Rotation", 0) * PI / 180, cs = Math.cos(g), sn = Math.sin(g), x = p[0];',
+        '    p[0] = x * cs - p[1] * sn; p[1] = x * sn + p[1] * cs; if (p[3] !== undefined) p[3] += g; }',
+        '  p[2] += (j - (s("Z Anchor", 1) - 1)) * s("Z Depth", 0);',
+        '  var ro = s("Random Offset", 0);',
+        '  if (ro) { seedRandom(seed * 31 + i + 7, true); p[0] += random(-ro, ro); p[1] += random(-ro, ro); if (m == 4) p[2] += random(-ro, ro); }',
+        '  return [p[0], p[1], p[2], p[3] === undefined ? 0 : p[3], m];',
+        '}',
+        'function eff() { try { var e = C.effect("Effector")(1); return e ? e : null; } catch (x) { return null; } }',
+        'function effPos(E) { return E.toWorld(E.transform.anchorPoint); }',
+        'function wt(local) {   // proximity weight 0..1 of a point near the effector',
+        '  var E = eff(); if (!E) return 0;',
+        '  var d = length(C.toWorld(local), effPos(E)), t = 1 - d / Math.max(1, s("Prox Radius", 400));',
+        '  return t <= 0 ? 0 : Math.pow(t, Math.max(0.05, s("Prox Falloff", 50) / 50));',
+        '}',
+        'function v3(v) { return [v[0], v[1], v.length > 2 ? v[2] : 0]; }',
+        ''
+    ].join("\n");
 
-    GF.layoutRaw = function (L, G, N, env) {
-        var cwE = env.cw * G.size / 100, chE = env.ch * G.size / 100, gp = 1 + G.gap / 100, px = cwE * gp, py = chE * gp, pm = Math.max(px, py);
-        var out = [], i, r = rng(G.seed + L * 31), kH = env.kH, zs = G.zStep * kH, it;
-        function add(x, y, z, rz, look) { out.push({ x: x, y: y, z: z, rz: rz, look: look || null }); }
-        if (L === 1 || L === 6 || L === 8) {
-            var cols = G.cols > 0 ? Math.min(G.cols, N) : autoCols(N, G, px, py, env), rows = Math.ceil(N / cols), c, rw, inRow, off, sh, amp = (G.zStep !== 0 ? Math.abs(zs) : pm * 0.8);
-            for (i = 0; i < N; i++) {
-                c = i % cols; rw = Math.floor(i / cols);
-                inRow = (rw === rows - 1) ? (N - rw * cols) : cols;
-                off = (cols - inRow) / 2;
-                sh = (rw % 2) * (G.rowShift / 100) * px * 0.5;
-                var x = (c + off - (cols - 1) / 2) * px + sh - (rw % 2 ? G.rowShift / 100 * px * 0.25 : 0);
-                var y = (rw - (rows - 1) / 2) * py, z = 0;
-                if (L === 1) z = i * zs;
-                else if (L === 8) z = rw * (G.zStep !== 0 ? zs : py * 0.9);
-                else z = amp * Math.sin(2 * Math.PI * (c / Math.max(1, cols) * 1.5 + rw / Math.max(1, rows) * 0.7));
-                add(x, y, z, 0, null);
-            }
-        } else if (L === 2) {
-            var R = G.radius > 0 ? G.radius * kH : Math.max(pm * N / (2 * Math.PI), pm * 0.6), a;
-            for (i = 0; i < N; i++) {
-                a = 2 * Math.PI * i / N - Math.PI / 2;
-                add(R * Math.cos(a), R * Math.sin(a), i * zs, deg(a) + 90, null);
-            }
-        } else if (L === 3) {
-            var base = pm * 0.56, Rm = G.radius > 0 ? G.radius * kH : base * Math.sqrt(N), cc = Rm / Math.sqrt(Math.max(1, N)), th, rr;
-            for (i = 0; i < N; i++) {
-                th = rad(137.50776405 * i); rr = cc * Math.sqrt(i + 0.5);
-                add(rr * Math.cos(th), rr * Math.sin(th), i * zs, deg(th) + 90, null);
-            }
-        } else if (L === 4) {
-            var Rs = G.radius > 0 ? G.radius * kH : pm * Math.sqrt(N / (4 * Math.PI)) * 1.05, yy, rs, ta;
-            for (i = 0; i < N; i++) {
-                yy = N > 1 ? 1 - 2 * (i + 0.5) / N : 0; rs = Math.sqrt(Math.max(0, 1 - yy * yy)); ta = i * 2.399963229728653;
-                add(Rs * rs * Math.cos(ta), -Rs * yy, Rs * rs * Math.sin(ta), 0, [0, 0, 0]);
-            }
-        } else if (L === 5) {
-            var M = Math.max(3, Math.ceil(Math.sqrt(N) * 1.4)), Rt = G.radius > 0 ? G.radius * kH : Math.max(pm * M / (2 * Math.PI), pm), step = (G.zStep !== 0 ? zs : px * 1.4), k, ix, aa;
-            for (i = 0; i < N; i++) {
-                k = Math.floor(i / M); ix = i % M; aa = 2 * Math.PI * ix / M + rad(G.twist) * k * 0.5;
-                add(Rt * Math.cos(aa), Rt * Math.sin(aa), k * step, deg(aa) + 90, [0, 0, k * step]);
-            }
-        } else {
-            var colsS = G.cols > 0 ? Math.min(G.cols, N) : autoCols(N, G, px, py, env), rowsS = Math.ceil(N / colsS), jx, jy;
-            for (i = 0; i < N; i++) {
-                jx = (r() - 0.5) * 0.9 * px; jy = (r() - 0.5) * 0.9 * py;
-                add(((i % colsS) - (colsS - 1) / 2) * px + jx, (Math.floor(i / colsS) - (rowsS - 1) / 2) * py + jy, (r() - 0.5) * 2 * zs, (r() - 0.5) * 30, null);
-            }
-        }
-        // layout rotation (planar layouts)
-        if ((L === 1 || L === 6 || L === 7 || L === 8) && G.rot !== 0) {
-            for (i = 0; i < out.length; i++) { it = rotXY([out[i].x, out[i].y], rad(G.rot)); out[i].x = it[0]; out[i].y = it[1]; out[i].rz += G.rot; }
-        }
-        return out;
+    var TAIL = {
+        pos: [
+            'var P = layout(I), ap = v3(C.transform.anchorPoint), vv = v3(value);',
+            'var out = [P[0] + ap[0] + vv[0], P[1] + ap[1] + vv[1], P[2] + ap[2] + vv[2]], E = eff();',
+            'if (E) { var w = wt(out), pu = s("Prox Push", 0);',
+            '  if (w > 0 && pu != 0) { var W = C.toWorld(out), Ew = effPos(E), dx = W[0] - Ew[0], dy = W[1] - Ew[1], dz = W[2] - Ew[2],',
+            '    dl = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1, k = pu * w / dl; out = C.fromWorld([W[0] + dx * k, W[1] + dy * k, W[2] + dz * k]); } }',
+            'out;'],
+        orient: [
+            'var P = layout(I), m = P[4], O = Math.round(s("Orientation", 1)), p = v3(transform.position), cen = v3(C.transform.anchorPoint), r = [0, 0, 0], E = eff();',
+            'function away(t) { return lookAt(p, [2 * p[0] - t[0], 2 * p[1] - t[1], 2 * p[2] - t[2]]); }   // front faces point t',
+            'if (E && s("Prox Look At", 0) && wt(p) > 0) r = away(C.fromWorld(effPos(E)));',
+            'else if (O == 2) { var W = C.toWorld(p), cam; try { cam = thisComp.activeCamera.toWorld([0, 0, 0]); } catch (e) { cam = [W[0], W[1], W[2] - 3000]; }',
+            '  r = away(C.fromWorld(cam)); }',
+            'else if (m == 4 && O == 5) r = away(cen);                       // Inward: fronts face the centre (seen from inside)',
+            'else if (m == 4 && (O == 6 || O == 3)) r = lookAt(p, cen);      // Outward / Center: fronts face out (a globe)',
+            'var vv = v3(value); [r[0] + vv[0], r[1] + vv[1], r[2] + vv[2]];'],
+        rx: ['value + s("Twist X", 0) + stag(2);'],
+        ry: ['value + s("Twist Y", 0) + stag(3);'],
+        rz: ['var P = layout(I), O = Math.round(s("Orientation", 1)), z = value + s("Twist Z", 0) + stag(4);',
+             'if (O == 3 && P[4] != 4) z += Math.atan2(P[0], -P[1]) * 180 / PI;   // Center: top points away from the middle',
+             'if (O == 4 && P[4] == 3) z += P[3] * 180 / PI;                        // Path: along the path',
+             'if (eff()) z += wt(v3(transform.position)) * s("Prox Rotation", 0);',
+             'z;'],
+        scale: [
+            'var f = 1, sm = Math.round(s("Scale by Position", 1));',
+            'if (sm > 1 && N > 1) { var P0 = layout(I), t = 0, k, mx = 0, Q, dir;',
+            '  if (sm == 2) {',
+            '    if (P0[4] == 4) { var pi = s("Pitch", 0) * PI / 180, ya = s("Yaw", 0) * PI / 180; dir = [Math.sin(ya) * Math.cos(pi), -Math.sin(pi), -Math.cos(ya) * Math.cos(pi)]; }',
+            '    else { var la = s("Linear Direction", 90) * PI / 180; dir = [Math.sin(la), -Math.cos(la), 0]; }',
+            '    for (k = 0; k < N; k++) { Q = layout(k); mx = Math.max(mx, Math.abs(Q[0] * dir[0] + Q[1] * dir[1] + Q[2] * dir[2])); }',
+            '    t = mx > 0 ? (1 - (P0[0] * dir[0] + P0[1] * dir[1] + P0[2] * dir[2]) / mx) / 2 : 0;',
+            '  } else {',
+            '    var Fp = layout(Math.max(1, Math.min(N, Math.round(s("Ripple Focus", 1)))) - 1);',
+            '    for (k = 0; k < N; k++) { Q = layout(k); mx = Math.max(mx, length([Q[0], Q[1], Q[2]], [Fp[0], Fp[1], Fp[2]])); }',
+            '    t = mx > 0 ? length([P0[0], P0[1], P0[2]], [Fp[0], Fp[1], Fp[2]]) / mx : 0;',
+            '  }',
+            '  t = Math.pow(Math.max(0, Math.min(1, t)), Math.pow(2, (s("Scale Falloff", 50) - 50) / 25));',
+            '  f = (s("Scale Front", 100) + (s("Scale Back", 100) - s("Scale Front", 100)) * t) / 100;',
+            '}',
+            'if (eff()) f *= 1 + wt(v3(transform.position)) * (s("Prox Scale", 100) - 100) / 100;',
+            '[value[0] * f, value[1] * f, (value.length > 2 ? value[2] : 100) * f];'],
+        opacity: [
+            'var f = s("Global Opacity", 100) / 100;',
+            'if (eff()) f *= 1 + wt(v3(transform.position)) * (s("Prox Opacity", 100) - 100) / 100;',
+            'value * f;']
     };
+    var STAG = 'function stag(ax) { var sa = Math.round(s("Stagger Axis", 1)); return (sa == 1 || sa == ax) && N > 1 ? s("Stagger", 0) * I / (N - 1) : 0; }\n';
+    var PROPS = [["ADBE Position", "pos"], ["ADBE Orientation", "orient"], ["ADBE Rotate X", "rx"], ["ADBE Rotate Y", "ry"],
+                 ["ADBE Rotate Z", "rz"], ["ADBE Scale", "scale"], ["ADBE Opacity", "opacity"]];
+    function expr(kind, I, N) { return LIB.replace("%I%", I).replace("%N%", N) + (kind === "rx" || kind === "ry" || kind === "rz" ? STAG : "") + TAIL[kind].join("\n"); }
 
-    // full item list for one layout (modifiers, facing, fit). Returns [{x,y,z,rz,sc,look,orient3}]
-    GF.items = function (L, G, N, env) {
-        var raw = GF.layoutRaw(L, G, N, env), out = [], i, r = rng(G.seed * 3 + L), d, dmax = 1, it, g, kH = env.kH, perm, j, t, ctr = [0, 0, 0];
-        // shuffle which layer lands where
-        if (G.shuffle && N > 1) {
-            perm = []; for (i = 0; i < N; i++) perm.push(i);
-            var rs = rng(G.seed * 11 + 5);
-            for (i = N - 1; i > 0; i--) { j = Math.floor(rs() * (i + 1)); t = perm[i]; perm[i] = perm[j]; perm[j] = t; }
-            var sh = []; for (i = 0; i < N; i++) sh.push(raw[perm[i]]); raw = sh;
-        }
-        for (i = 0; i < N; i++) { d = Math.sqrt(raw[i].x * raw[i].x + raw[i].y * raw[i].y + raw[i].z * raw[i].z); if (d > dmax) dmax = d; }
-        for (i = 0; i < N; i++) {
-            it = raw[i]; g = G.scaleGrad / 100;
-            d = Math.sqrt(it.x * it.x + it.y * it.y + it.z * it.z) / dmax;
-            var sc = G.size * clamp(1 + g * (d - 0.5) * 2, 0.05, 6) * clamp(1 + (G.scaleVar / 100) * (r() * 2 - 1), 0.05, 6);
-            var px = it.x + (G.posRand ? (r() * 2 - 1) * G.posRand * kH : 0), py = it.y + (G.posRand ? (r() * 2 - 1) * G.posRand * kH : 0), pz = it.z + (G.posRand ? (r() * 2 - 1) * G.posRand * kH * 0.5 : 0);
-            var rz, look = null, ring = (L === 2 || L === 3), tw = G.twist * (N > 1 ? i / (N - 1) : 0);
-            if (G.orient === 1) { rz = (ring || L === 4 || L === 5) ? 0 : it.rz; }
-            else if (ring) { rz = it.rz + (G.orient === 3 ? 180 : 0); }
-            else {
-                rz = (L === 1 || L === 6 || L === 7 || L === 8) ? it.rz : 0;
-                look = it.look ? [it.look[0], it.look[1], it.look[2]] : [0, 0, 0];
-                if (G.orient === 3) look = [2 * px - look[0], 2 * py - look[1], 2 * pz - look[2]];
-            }
-            if (L !== 5) rz += tw;
-            out.push({ x: px, y: py, z: pz, rz: rz, sc: sc, look: look });
-        }
-        // fit to frame (planar extents)
-        if (G.fit) GF.fit(out, env, G);
-        return out;
-    };
-
-    GF.fit = function (items, env, G) {
-        var i, it, hw, hh, ex = 0, ey = 0, cwN = env.cw / 100, chN = env.ch / 100, k, availW = env.W * 0.88, availH = env.H * 0.88;
-        for (i = 0; i < items.length; i++) {
-            it = items[i];
-            hw = cwN * it.sc / 2; hh = chN * it.sc / 2;
-            ex = Math.max(ex, Math.abs(it.x) + hw); ey = Math.max(ey, Math.abs(it.y) + hh);
-        }
-        if (ex < 1 || ey < 1) return 1;
-        k = Math.min(availW / (2 * ex), availH / (2 * ey));
-        for (i = 0; i < items.length; i++) {
-            items[i].x *= k; items[i].y *= k; items[i].z *= k; items[i].sc *= k;
-            if (items[i].look) { items[i].look = [items[i].look[0] * k, items[i].look[1] * k, items[i].look[2] * k]; }
-        }
-        return k;
-    };
-
-    // rank of every item for an order mode
-    GF.ranks = function (order, A, seed) {
-        var N = A.length, m = [], idx = [], i, cx = 0, cy = 0, r = rng(seed * 7 + 3), d, rank = [];
-        for (i = 0; i < N; i++) { cx += A[i].x; cy += A[i].y; idx.push(i); }
-        cx /= Math.max(1, N); cy /= Math.max(1, N);
-        for (i = 0; i < N; i++) {
-            d = Math.sqrt((A[i].x - cx) * (A[i].x - cx) + (A[i].y - cy) * (A[i].y - cy));
-            m.push(order === 1 ? i : order === 2 ? d : order === 3 ? -d : order === 4 ? r() : order === 5 ? A[i].x : order === 6 ? A[i].y : order === 7 ? A[i].x + A[i].y : -i);
-        }
-        idx.sort(function (a, b) { return (m[a] - m[b]) || (a - b); });
-        for (i = 0; i < N; i++) rank[idx[i]] = i;
-        return rank;
-    };
-
-    // ------------------------------------------------------------ animation plan
-    // entrance state at progress u (0 hidden ... 1 settled): scale multiplier, opacity, offsets
-    function entState(anim, u, it, kH) {
-        var e = smooth(u), s = { m: 1, op: 100, dx: 0, dy: 0, dz: 0, drz: 0 };
-        if (anim === 2) { s.m = u < 0.65 ? lerp(0, 1.12, smooth(u / 0.65)) : lerp(1.12, 1, smooth((u - 0.65) / 0.35)); s.op = Math.min(100, u / 0.25 * 100); }
-        else if (anim === 3) { s.op = u * 100; }
-        else if (anim === 4) { s.dy = (1 - e) * 90 * kH; s.op = Math.min(100, u / 0.4 * 100); }
-        else if (anim === 5) { s.drz = -180 * (1 - e); s.m = e; s.op = Math.min(100, u / 0.3 * 100); }
-        else if (anim === 6) { s.dx = it.x * 1.8 * (1 - e); s.dy = it.y * 1.8 * (1 - e); s.op = Math.min(100, u / 0.3 * 100); }
-        else if (anim === 7) { s.dz = 1500 * kH * (1 - e); s.op = Math.min(100, u / 0.4 * 100); }
-        return s;
+    // ------------------------------------------------------------------ grids and their layers
+    function grids(c) { var r = [], i; for (i = 1; i <= c.numLayers; i++) if (isGrid(c.layer(i))) r.push(c.layer(i)); return r; }
+    function members(c, G) {
+        var r = [], i, L;
+        for (i = 1; i <= c.numLayers; i++) { L = c.layer(i); if (L.parent === G && isRigged(L)) r.push(L); }
+        r.sort(function (a, b) { return slotOf(a) - slotOf(b); });
+        return r;
     }
-    var SAMPLES = [0, 0.25, 0.65, 1];
-
-    function pushKey(list, t, v) {
-        var last = list.length ? list[list.length - 1] : null;
-        if (last && t <= last[0]) t = last[0] + 0.001;
-        list.push([t, v]);
+    function nextName(c, base) {
+        var n = 1, i, used = {};
+        for (i = 1; i <= c.numLayers; i++) used[c.layer(i).name] = true;
+        while (used[base + " " + n]) n++;
+        return base + " " + n;
     }
-    function varies(list) {
-        var i, j;
-        for (i = 1; i < list.length; i++) {
-            if (list[i][1].length) { for (j = 0; j < list[i][1].length; j++) if (Math.abs(list[i][1][j] - list[0][1][j]) > 1e-6) return true; }
-            else if (Math.abs(list[i][1] - list[0][1]) > 1e-6) return true;
+    function write(list) {   // (re)write every member's expressions for its place in the list
+        var i, k, N = list.length;
+        for (i = 0; i < N; i++) for (k = 0; k < PROPS.length; k++) tg(list[i]).property(PROPS[k][0]).expression = expr(PROPS[k][1], i, N);
+    }
+    function neutral(L, G, t) {   // a new member: 3D, anchor in its middle, parented, own values zeroed so they add on top
+        var b = box(L, t), k, p;
+        L.threeDLayer = true;
+        try { tg(L).property("ADBE Anchor Point").setValue([b.left + b.width / 2, b.top + b.height / 2, 0]); } catch (e) { }
+        L.parent = G;
+        for (k = 0; k < 5; k++) {
+            p = tg(L).property(PROPS[k][0]);
+            p.expression = "";
+            while (p.numKeys) p.removeKey(1);
+            p.setValue(k < 2 ? [0, 0, 0] : 0);
         }
-        return false;
     }
-
-    // A = final layout, B = morph target (or null). Returns per-item key lists + timing.
-    GF.plan = function (G, A, B, t0, kH) {
-        var N = A.length, rk = GF.ranks(G.order, A, G.seed), items = [], i, k, u, st, delay, ph, D = G.dur, sp = G.spread, ent = G.anim >= 2 && G.anim <= 7, pulse = G.anim === 8;
-        var entEnd = (ent || pulse) ? t0 + sp + D : t0;
-        var mStart = B ? ((ent || pulse) ? entEnd + G.hold : t0) : entEnd;
-        var mEnd = B ? mStart + sp + G.moveDur : entEnd;
-        var xStart = ((B || ent || pulse) ? mEnd + (G.exit || B ? G.hold : 0) : t0);
-        var end = G.exit && (ent) ? xStart + sp + D : mEnd;
-        var fin = B ? B : A;
-        for (i = 0; i < N; i++) {
-            ph = N > 1 ? rk[i] / (N - 1) : 0; delay = ph * sp;
-            var pos = [], sc = [], rot = [], op = [], a = A[i], b = fin[i], t, t2, e2;
-            if (ent) {
-                for (k = 0; k < SAMPLES.length; k++) {
-                    u = SAMPLES[k]; st = entState(G.anim, u, a, kH); t = t0 + delay + D * u;
-                    pushKey(pos, t, [a.x + st.dx, a.y + st.dy, a.z + st.dz]); pushKey(sc, t, a.sc * st.m); pushKey(rot, t, a.rz + st.drz); pushKey(op, t, st.op);
-                }
-            } else if (pulse) {
-                var tp = t0 + delay, hd = D / 2;
-                pushKey(pos, tp, [a.x, a.y, a.z]); pushKey(sc, tp, a.sc); pushKey(rot, tp, a.rz); pushKey(op, tp, 100);
-                pushKey(pos, tp + hd, [a.x, a.y, a.z - G.pulse * 3 * kH]); pushKey(sc, tp + hd, a.sc * (1 + G.pulse / 100)); pushKey(rot, tp + hd, a.rz); pushKey(op, tp + hd, 100);
-                pushKey(pos, tp + D, [a.x, a.y, a.z]); pushKey(sc, tp + D, a.sc); pushKey(rot, tp + D, a.rz); pushKey(op, tp + D, 100);
-            }
-            if (B) {
-                t = mStart + delay; t2 = t + G.moveDur;
-                pushKey(pos, t, [a.x, a.y, a.z]); pushKey(sc, t, a.sc); pushKey(rot, t, a.rz); pushKey(op, t, 100);
-                pushKey(pos, t2, [b.x, b.y, b.z]); pushKey(sc, t2, b.sc); pushKey(rot, t2, b.rz); pushKey(op, t2, 100);
-            }
-            if (G.exit && ent) {
-                for (k = SAMPLES.length - 1; k >= 0; k--) {
-                    u = SAMPLES[k]; st = entState(G.anim, u, b, kH); e2 = xStart + delay + D * (1 - u);
-                    pushKey(pos, e2, [b.x + st.dx, b.y + st.dy, b.z + st.dz]); pushKey(sc, e2, b.sc * st.m); pushKey(rot, e2, b.rz + st.drz); pushKey(op, e2, st.op);
-                }
-            }
-            items.push({ pos: varies(pos) ? pos : [], sc: varies(sc) ? sc : [], rot: varies(rot) ? rot : [], op: varies(op) ? op : [], delay: delay });
+    function release(L, t) {   // drop the rig, keep the layer exactly where it is now (plain values)
+        var k, p, v = [], i;
+        for (k = 0; k < PROPS.length; k++) {
+            p = tg(L).property(PROPS[k][0]);
+            v.push(String(p.expression).indexOf(TAG) === 0 ? p.valueAtTime(t, false) : null);
         }
-        return { items: items, end: end, t0: t0, rank: rk, A: A, B: B, entEnd: entEnd, mStart: mStart, moveDur: G.moveDur };
-    };
-
-    function evalKeys(list, t) {
-        var i, a, b, f, v, j;
-        if (t <= list[0][0]) return list[0][1];
-        if (t >= list[list.length - 1][0]) return list[list.length - 1][1];
-        for (i = 1; i < list.length; i++) {
-            if (t <= list[i][0]) {
-                a = list[i - 1]; b = list[i]; f = smooth((t - a[0]) / Math.max(1e-6, b[0] - a[0]));
-                if (a[1].length) { v = []; for (j = 0; j < a[1].length; j++) v.push(lerp(a[1][j], b[1][j], f)); return v; }
-                return lerp(a[1], b[1], f);
-            }
+        for (k = 0; k < PROPS.length; k++) {
+            if (v[k] === null) continue;
+            p = tg(L).property(PROPS[k][0]);
+            p.expression = "";
+            while (p.numKeys) p.removeKey(1);
+            p.setValue(v[k]);
         }
-        return list[list.length - 1][1];
+        try { L.parent = null; } catch (e) { }   // keeps it in place
     }
-    // state of every item at time t (what the keyframes will produce)
-    GF.stateAt = function (plan, t) {
-        var out = [], i, it, A = plan.A, fin = plan.B ? plan.B : plan.A, p, s, r, o, a;
-        for (i = 0; i < A.length; i++) {
-            it = plan.items[i]; a = fin[i];
-            p = it.pos.length ? evalKeys(it.pos, t) : [a.x, a.y, a.z];
-            s = it.sc.length ? evalKeys(it.sc, t) : a.sc;
-            r = it.rot.length ? evalKeys(it.rot, t) : a.rz;
-            o = it.op.length ? evalKeys(it.op, t) : 100;
-            out.push({ x: p[0], y: p[1], z: p[2], sc: s, rz: r, op: o });
-        }
-        return out;
-    };
-
-    // --------------------------------------------------------------- AE helpers
-    function ease(prop, idx, infl) {
-        var d = 1, a = [], b = [], i, v, spatial = false;
-        try {
-            try { v = prop.value; d = (v && v.length) ? v.length : 1; } catch (e0) { d = 1; }
-            try { spatial = (prop.propertyValueType === PropertyValueType.TwoD_SPATIAL || prop.propertyValueType === PropertyValueType.ThreeD_SPATIAL); } catch (e1) { }
-            if (spatial) d = 1;
-            for (i = 0; i < d; i++) { a.push(new KeyframeEase(0, infl)); b.push(new KeyframeEase(0, infl)); }
-            prop.setTemporalEaseAtKey(idx, a, b);
-        } catch (e) { }
+    function placeholders(c, n) {
+        var r = [], i, cols = [[0.95, 0.36, 0.38], [0.15, 0.58, 0.7], [0.07, 0.6, 0.55], [0.51, 0.38, 0.76], [0.98, 0.7, 0.3]];
+        for (i = 0; i < n; i++) r.push(c.layers.addSolid(cols[i % cols.length], "Tile " + (i + 1), 200, 200, 1, c.duration));
+        return r;
     }
-    function clearKeys(prop) { var g = 0; try { while (prop.numKeys > 0 && g++ < 5000) prop.removeKey(1); } catch (e) { } }
-    function writeKeys(prop, list, conv) {
-        var times = [], vals = [], i;
-        if (!list.length) return;
-        for (i = 0; i < list.length; i++) { times.push(list[i][0]); vals.push(conv ? conv(list[i][1]) : list[i][1]); }
-        try { prop.setValuesAtTimes(times, vals); }
-        catch (e) { for (i = 0; i < times.length; i++) prop.setValueAtTime(times[i], vals[i]); }
-        for (i = 1; i <= list.length; i++) ease(prop, i, 55);
-    }
-    function ensureCamera(comp) {
-        var i, L, cam, zoom = comp.width * 50 / 36;
-        for (i = 1; i <= comp.numLayers; i++) { L = comp.layer(i); if (L instanceof CameraLayer) return L; }
-        cam = comp.layers.addCamera("GF Camera", [comp.width / 2, comp.height / 2]);
-        try { cam.property("ADBE Camera Options Group").property("ADBE Camera Zoom").setValue(zoom); } catch (e) { }
-        try { cam.property("ADBE Transform Group").property("ADBE Position").setValue([comp.width / 2, comp.height / 2, -zoom]); } catch (e2) { }
-        return cam;
-    }
-    function usable(L) { return !(L instanceof CameraLayer) && !(L instanceof LightLayer) && !(L.nullLayer && L.name.indexOf("Grid ") === 0); }
-
-    // orientation that makes the layer FACE AWAY from `target` (front toward the viewer side). Uses
-    // After Effects' own lookAt through a throw-away expression so the sign conventions are exact.
-    function orientationFor(L, p, target) {
-        var tr = L.property("ADBE Transform Group"), o = tr.property("ADBE Orientation"), v = null, dx = target[0] - p[0], dy = target[1] - p[1], dz = target[2] - p[2];
-        if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) < 1e-6) return [0, 0, 0];
-        try {
-            o.expression = "lookAt([" + p[0] + "," + p[1] + "," + p[2] + "],[" + target[0] + "," + target[1] + "," + target[2] + "])";
-            v = o.valueAtTime(0, false);
-            o.expression = "";
-        } catch (e) { try { o.expression = ""; } catch (e2) { } v = null; }
-        if (!v || v.length !== 3 || v[0] !== v[0]) {
-            v = [deg(Math.atan2(-dy, Math.sqrt(dx * dx + dz * dz))), deg(Math.atan2(dx, dz)), 0];
-        }
-        return v;
-    }
-
-    function measure(L) {
-        var r, w = 100, h = 100;
-        try { r = L.sourceRectAtTime(0, false); if (r.width > 0 && r.height > 0) return { w: r.width, h: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; } catch (e) { }
-        try { w = L.width; h = L.height; } catch (e2) { }
-        return { w: w, h: h, cx: w / 2, cy: h / 2 };
-    }
-
-    function gridNull(comp, layers) {
-        var i, p = null, same = true, n, best = 0, mm;
+    function defaults(layers, t, N) {
+        var w = 0, h = 0, i, b, sc;
         for (i = 0; i < layers.length; i++) {
-            if (!layers[i].parent || layers[i].parent.name.indexOf("Grid ") !== 0) { same = false; break; }
-            if (p === null) p = layers[i].parent; else if (p !== layers[i].parent) { same = false; break; }
+            b = box(layers[i], t); sc = tg(layers[i]).property("ADBE Scale").value;
+            w = Math.max(w, b.width * Math.abs(sc[0]) / 100); h = Math.max(h, b.height * Math.abs(sc[1]) / 100);
         }
-        if (same && p) return p;
-        for (i = 1; i <= comp.numLayers; i++) { mm = comp.layer(i).name.match(/^Grid (\d+)$/); if (mm) best = Math.max(best, parseInt(mm[1], 10)); }
-        n = comp.layers.addNull();
-        n.name = "Grid " + (best + 1);
-        n.label = 11;
-        n.property("ADBE Transform Group").property("ADBE Anchor Point").setValue([0, 0, 0]);
-        n.property("ADBE Transform Group").property("ADBE Position").setValue([comp.width / 2, comp.height / 2, 0]);
-        return n;
+        var gap = Math.round(Math.max(w, h) * 0.15) + 10;
+        return { "Columns": Math.max(1, Math.round(Math.sqrt(N * 1.6))), "Spacing X": Math.round(w + gap), "Spacing Y": Math.round(h + gap),
+                 "Spread": N, "Radial Radius": Math.max(150, Math.round(N * (w + gap) / (2 * Math.PI))),
+                 "Sphere Radius": Math.max(150, Math.round(Math.sqrt(N) * (w + gap) / 3)) };
     }
 
-    function placeholders(comp, N) {
-        var out = [], i, s, c, hue;
-        for (i = 0; i < N; i++) {
-            hue = N > 1 ? i / (N - 1) : 0;
-            c = [0.18 + 0.22 * hue, 0.45 + 0.3 * (1 - hue), 0.95 - 0.35 * hue];
-            s = comp.layers.addSolid(c, "Cell " + (i + 1), 120, 120, 1);
-            out.push(s);
-        }
-        return out;
+    GF.create = function (mode, tiles) {
+        var c = needComp(), s = c.selectedLayers, layers = [], i, t = c.time;
+        for (i = 0; i < s.length; i++) if (isAsset(s[i]) && !isRigged(s[i])) layers.push(s[i]);
+        layers.sort(function (a, b) { return a.index - b.index; });   // timeline order = grid order
+        if (!layers.length) layers = placeholders(c, tiles || 12);
+        var N = layers.length, d = defaults(layers, t, N);
+        var G = c.layers.addNull(c.duration);
+        G.name = nextName(c, "Grid"); G.threeDLayer = true; G.label = 9;
+        tg(G).property("ADBE Position").setValue([c.width / 2, c.height / 2, 0]);
+        d["Grid Mode"] = mode;
+        if (mode === 4) d["Orientation"] = 6;
+        addGroups(G, ["head"].concat(MODE_GROUPS[mode - 1]).concat(["common"]), d);
+        for (i = 0; i < N; i++) neutral(layers[i], G, t);
+        write(layers);
+        for (i = 1; i <= c.numLayers; i++) c.layer(i).selected = false;
+        G.selected = true;
+        return "Created \"" + G.name + "\" (" + MODES[mode - 1] + ", " + N + " layers). Its controls are in Effect Controls - keyframe them; nothing moves until you do.";
+    };
+    function pick(c, G) { if (G) return G; var g = grids(c); if (!g.length) throw new Error("no grid in this comp yet - press CREATE GRID."); return g[0]; }
+    GF.grids = function () { var c = comp(); return c ? grids(c) : []; };
+    GF.members = function (G) { var c = needComp(); return members(c, pick(c, G)); };
+    GF.change = function (G, mode) {
+        var c = needComp(); G = pick(c, G);
+        var m = members(c, G), d = defaults(m, c.time, m.length), p;
+        addGroups(G, MODE_GROUPS[mode - 1], d);
+        p = fxOf(G).property("Grid Mode").property(1);
+        if (p.numKeys) p.setValueAtTime(c.time, mode); else p.setValue(mode);
+        return "\"" + G.name + "\" is now " + MODES[mode - 1] + " (your other settings and keyframes are kept).";
+    };
+    GF.duplicate = function (G) {
+        var c = needComp(); G = pick(c, G);
+        var m = members(c, G), G2 = G.duplicate(), i, L;
+        G2.name = nextName(c, "Grid");
+        for (i = 0; i < m.length; i++) { L = m[i].duplicate(); L.parent = G2; }   // expressions follow thisLayer.parent
+        return "Duplicated \"" + G.name + "\" as \"" + G2.name + "\" with " + m.length + " new layers (independent).";
+    };
+    GF.remove = function (G) {
+        var c = needComp(); G = pick(c, G);
+        var m = members(c, G), i, name = G.name;
+        for (i = 0; i < m.length; i++) release(m[i], c.time);
+        G.remove();
+        return "Deleted \"" + name + "\". Its " + m.length + " layers stay exactly where they were, as plain values.";
+    };
+    GF.move = function (G, idx, dir) {
+        var c = needComp(); G = pick(c, G);
+        var m = members(c, G), j = idx + dir, tmp;
+        if (idx < 0 || idx >= m.length || j < 0 || j >= m.length) return "Can't move further.";
+        tmp = m[idx]; m[idx] = m[j]; m[j] = tmp; write(m);
+        return "Moved \"" + tmp.name + "\" to place " + (j + 1) + ".";
+    };
+    GF.drop = function (G, idx) {
+        var c = needComp(); G = pick(c, G);
+        var m = members(c, G), L = m[idx];
+        if (!L) return "Nothing to remove.";
+        release(L, c.time); m.splice(idx, 1); write(m);
+        return "Removed \"" + L.name + "\" from \"" + G.name + "\" (left where it was).";
+    };
+    function syncSpread(G, oldN, N) {   // Spread follows the layer count unless you changed it
+        try { var p = fxOf(G).property("Spread").property(1); if (!p.numKeys && Math.round(p.value) === oldN) p.setValue(N); } catch (e) { }
     }
-
-    // Build (or rebuild) a grid on layers. Returns {nul, layers, plan, warnings}
-    GF.build = function (comp, layers, G, opts) {
-        var o = opts || {}, warn = [], N, i, L, m, tot = { w: 0, h: 0 }, env, A, B = null, plan, nul, need3D, t0, kH = comp.height / 1080, pos, tr, sc3, k, st, ori, dims;
-        var usableL = [];
-        for (i = 0; i < layers.length; i++) if (usable(layers[i])) usableL.push(layers[i]);
-        if (!usableL.length) usableL = placeholders(comp, Math.max(1, Math.round(G.count)));
-        N = usableL.length;
-        // anchor at the centre of every layer so cells sit on their grid points
-        var ms = [];
-        for (i = 0; i < N; i++) {
-            m = measure(usableL[i]); ms.push(m); tot.w += m.w; tot.h += m.h;
-            try { usableL[i].property("ADBE Transform Group").property("ADBE Anchor Point").setValue(usableL[i].threeDLayer ? [m.cx, m.cy, 0] : [m.cx, m.cy]); } catch (e) { }
-        }
-        env = { W: comp.width, H: comp.height, kH: kH, cw: tot.w / N, ch: tot.h / N };
-        A = GF.items(G.layout, G, N, env);
-        if (G.morph > 0) B = GF.items(G.morph, G, N, env);
-        t0 = (o.start !== undefined && o.start !== null) ? o.start : comp.time;
-        plan = GF.plan(G, A, B, t0, kH);
-        need3D = false;
-        var all = B ? A.concat(B) : A;
-        for (i = 0; i < all.length; i++) { if (Math.abs(all[i].z) > 0.5 || all[i].look) need3D = true; }
-        if (G.anim === 7 || G.anim === 8) need3D = true;
-        nul = gridNull(comp, usableL);
-        nul.threeDLayer = need3D;
-        if (need3D) ensureCamera(comp);
-        for (i = 0; i < N; i++) {
-            L = usableL[i]; tr = L.property("ADBE Transform Group");
-            L.parent = nul;
-            if (need3D) L.threeDLayer = true;
-            var is3 = L.threeDLayer;
-            var pP = tr.property("ADBE Position"), pS = tr.property("ADBE Scale"), pR = tr.property("ADBE Rotate Z"), pO = tr.property("ADBE Opacity");
-            clearKeys(pP); clearKeys(pS); clearKeys(pR); clearKeys(pO);
-            try { pP.expression = ""; pS.expression = ""; pR.expression = ""; pO.expression = ""; } catch (e) { }
-            var hold = plan.items[i];
-            var s0 = function (s) { return is3 ? [s, s, s] : [s, s]; };
-            var p0 = function (p) { return is3 ? [p[0], p[1], p[2]] : [p[0], p[1]]; };
-            // static (final) values first, keys override when present
-            pP.setValue(p0([A[i].x, A[i].y, A[i].z])); pS.setValue(s0(A[i].sc)); pR.setValue(A[i].rz); pO.setValue(100);
-            if (is3) {
-                var oA = (A[i].look) ? orientationFor(L, [A[i].x, A[i].y, A[i].z], A[i].look) : [0, 0, 0];
-                var oB = B ? ((B[i].look) ? orientationFor(L, [B[i].x, B[i].y, B[i].z], B[i].look) : [0, 0, 0]) : oA;
-                var pO3 = tr.property("ADBE Orientation");
-                try {
-                    clearKeys(pO3); pO3.setValue(oA);
-                    if (B && (Math.abs(oA[0] - oB[0]) + Math.abs(oA[1] - oB[1]) + Math.abs(oA[2] - oB[2])) > 0.01) {
-                        writeKeys(pO3, [[plan.mStart + hold.delay, oA], [plan.mStart + hold.delay + plan.moveDur, oB]], null);
-                    }
-                } catch (e3) { warn.push(L.name + " orientation: " + e3.toString()); }
-            }
-            if (hold.pos.length) writeKeys(pP, hold.pos, p0);
-            if (hold.sc.length) writeKeys(pS, hold.sc, s0);
-            if (hold.rot.length) writeKeys(pR, hold.rot, null);
-            if (hold.op.length) writeKeys(pO, hold.op, null);
-        }
-        if (o.extend !== false && comp.duration < plan.end + 0.5) comp.duration = plan.end + 0.5;
-        for (i = 0; i < N; i++) { try { if (usableL[i].outPoint < plan.end + 0.5) usableL[i].outPoint = Math.min(comp.duration, plan.end + 0.5); } catch (e4) { } }
-        try { if (nul.outPoint < comp.duration) nul.outPoint = comp.duration; } catch (e5) { }
-        return { nul: nul, layers: usableL, plan: plan, warnings: warn, threeD: need3D };
+    GF.add = function (G) {
+        var c = needComp(); G = pick(c, G);
+        var m = members(c, G), s = c.selectedLayers, i, n = 0, oldN = m.length;
+        for (i = 0; i < s.length; i++) if (isAsset(s[i]) && !isRigged(s[i])) { neutral(s[i], G, c.time); m.push(s[i]); n++; }
+        if (!n) throw new Error("select layers in the timeline that are not in a grid yet.");
+        write(m); syncSpread(G, oldN, m.length);
+        return "Added " + n + " layer(s) to \"" + G.name + "\" (" + m.length + " now).";
     };
-
-    // -------------------------------------------------------------- self test
-    GF.selfTest = function () {
-        var comp = app.project.items.addComp("GF_selftest_tmp", 1920, 1080, 1, 30, 20), rep = [], l, a, bad = 0, tot = 0, t0, res, solids, i, G, nk;
-        try {
-            for (l = 1; l <= LAYOUTS.length; l++) {
-                for (a = 1; a <= ANIMS.length; a += 2) {
-                    while (comp.numLayers > 0) comp.layer(1).remove();
-                    solids = placeholders(comp, 30);
-                    G = withDefaults({ layout: l, anim: a, count: 30, orient: (l === 4 || l === 5) ? 2 : 1, morph: (a === 3 ? ((l % 8) + 1) : 0), exit: a === 5 ? 1 : 0 });
-                    t0 = now(); tot++;
-                    try { res = GF.build(comp, solids, G, { start: 0 }); nk = 0; for (i = 0; i < res.layers.length; i++) nk += res.layers[i].property("ADBE Transform Group").property("ADBE Position").numKeys; }
-                    catch (e) { bad++; rep.push("FAIL " + LAYOUTS[l - 1] + " / " + ANIMS[a - 1] + ": " + e.toString() + (e.line ? " (line " + e.line + ")" : "")); continue; }
-                    if (res.warnings.length) { bad++; rep.push("WARN " + LAYOUTS[l - 1] + " / " + ANIMS[a - 1] + ": " + res.warnings[0]); }
-                }
-            }
-            while (comp.numLayers > 0) comp.layer(1).remove();
-            solids = placeholders(comp, 500); t0 = now();
-            res = GF.build(comp, solids, withDefaults({ layout: 1, anim: 2, count: 500 }), { start: 0 });
-            rep.push("Stress: 500 layers with pop animation built in " + (now() - t0) + " ms");
-        } finally { comp.remove(); }
-        rep.push(""); rep.push((tot - bad) + " / " + tot + " layout x animation combos built cleanly. Temporary comp removed.");
-        return rep.join("\n");
+    GF.replace = function (G, idx) {
+        var c = needComp(); G = pick(c, G);
+        var m = members(c, G), s = c.selectedLayers, i, nu = null, old = m[idx];
+        for (i = 0; i < s.length; i++) if (isAsset(s[i]) && !isRigged(s[i])) { nu = s[i]; break; }
+        if (!old) throw new Error("pick the grid layer to replace in the list.");
+        if (!nu) throw new Error("select the new layer in the timeline (one that is not in a grid).");
+        neutral(nu, G, c.time);
+        m[idx] = nu; write(m);
+        try { for (i = 0; i < 5; i++) tg(nu).property(PROPS[i][0]).setValue(   // the old layer's own offsets carry over
+                tg(old).property(PROPS[i][0]).valueAtTime(c.time, true)); } catch (e) { }
+        release(old, c.time); old.enabled = false;
+        return "\"" + nu.name + "\" took the place of \"" + old.name + "\" (which is now hidden).";
     };
+    GF.addEffector = function (G) {
+        var c = needComp(); G = pick(c, G);
+        addGroups(G, ["prox"], {});
+        var E = c.layers.addNull(c.duration), p;
+        E.name = nextName(c, "Effector"); E.threeDLayer = true; E.label = 11;
+        tg(E).property("ADBE Position").setValue([c.width * 0.25, c.height / 2, 0]);
+        p = fxOf(G).property("Effector").property(1);
+        p.setValue(E.index);
+        return "Added \"" + E.name + "\" for \"" + G.name + "\". Move or animate it across the grid; tune the Prox controls on the Grid null.";
+    };
+    GF.bake = function (G) {
+        var c = needComp(); G = pick(c, G);
+        var m = members(c, G), i, k, f, p, times, vals, moved, n = 0, t0 = c.workAreaStart, t1 = t0 + c.workAreaDuration, fd = c.frameDuration;
+        for (i = 0; i < m.length; i++) for (k = 0; k < PROPS.length; k++) {
+            p = tg(m[i]).property(PROPS[k][0]);
+            if (String(p.expression).indexOf(TAG) !== 0) continue;
+            times = []; vals = []; moved = false;
+            for (f = t0; f <= t1 + fd / 2; f += fd) { times.push(f); vals.push(p.valueAtTime(f, false)); }
+            for (f = 1; f < vals.length && !moved; f++) moved = String(vals[f]) !== String(vals[0]);
+            p.expression = ""; while (p.numKeys) p.removeKey(1);
+            if (moved) { p.setValuesAtTimes(times, vals); n++; } else p.setValue(vals[0]);
+        }
+        return "Baked \"" + G.name + "\" over the work area: " + n + " animated properties now have a keyframe per frame, the rest are plain values. Layers stay parented to the null.";
+    };
+    GF.MODES = MODES; GF.expr = expr; GF.GROUPS = GROUPS;
 
-    // --------------------------------------------------------------------- panel
+    // ------------------------------------------------------------------ panel
     function buildUI(host) {
         var win = (host instanceof Panel) ? host : new Window("palette", TITLE, undefined, { resizeable: true });
-        win.orientation = "column"; win.alignChildren = ["fill", "top"]; win.margins = 8; win.spacing = 6;
-        var ui = {}, G = withDefaults({}), presets = PRESETS.slice(0), i, pnames = [], sel = { n: 0, aspect: 1 }, W0 = 1920, H0 = 1080;
-
-        function row(parent) { var g = parent.add("group"); g.orientation = "row"; g.alignChildren = ["left", "center"]; g.spacing = 5; return g; }
-        function redraw() { try { ui.cv.notify("onDraw"); ui.cv.hide(); ui.cv.show(); } catch (e) { } }
-        function readSel() {
-            var c = app.project.activeItem, s, n = 0, w = 0, h = 0, i, m;
-            sel = { n: 0, aspect: 1 }; W0 = 1920; H0 = 1080;
-            try {
-                if (!isComp(c)) return; W0 = c.width; H0 = c.height; s = c.selectedLayers;
-                for (i = 0; i < s.length; i++) if (usable(s[i])) { n++; if (n <= 3) { m = measure(s[i]); w += m.w; h += m.h; } }
-                sel.n = n; if (n && w > 0 && h > 0) sel.aspect = w / h;
-            } catch (e) { }
+        var msg = { text: "" }, g, current = [];
+        win.orientation = "column"; win.alignChildren = ["fill", "top"]; win.margins = 10; win.spacing = 6;
+        function row(p) { var r = (p || win).add("group"); r.orientation = "row"; r.alignChildren = ["left", "center"]; r.spacing = 4; return r; }
+        function act(name, fn) {
+            app.beginUndoGroup(TITLE + ": " + name);
+            try { msg.text = fn(); } catch (e) { msg.text = name + ": " + e.message; }
+            finally { app.endUndoGroup(); }
+            refresh();
         }
 
-        ui.preset = win.add("dropdownlist", undefined, []);
-        function fillPresets(keep) {
-            var j, u = []; presets = PRESETS.slice(0);
-            try { u = loadUser(); } catch (e) { }
-            for (j = 0; j < u.length; j++) presets.push({ name: u[j].name, s: u[j].s });
-            ui.preset.removeAll();
-            for (j = 0; j < presets.length; j++) ui.preset.add("item", presets[j].name);
-            ui.preset.selection = keep >= 0 ? keep : 0;
+        g = row(); g.add("statictext", undefined, "Mode");
+        var mode = g.add("dropdownlist", undefined, MODES); mode.selection = 0; mode.preferredSize.width = 120;
+        var create = g.add("button", undefined, "CREATE GRID");
+        create.helpTip = "Select layers (timeline order = grid order) - or nothing for 12 tiles - then create";
+
+        var pg = win.add("panel", undefined, "Grid"); pg.alignChildren = ["fill", "top"]; pg.margins = [8, 12, 8, 8]; pg.spacing = 4;
+        g = row(pg); var gl = g.add("dropdownlist", undefined, []); gl.preferredSize.width = 130;
+        var dup = g.add("button", undefined, "Duplicate"), del = g.add("button", undefined, "Delete"), ref = g.add("button", undefined, "Refresh");
+        del.helpTip = "Remove the grid; every layer stays exactly where it is now (locked in as plain values)";
+        ref.helpTip = "Re-read the comp (after renaming, deleting or adding layers by hand)";
+        g = row(pg); g.add("statictext", undefined, "Change to");
+        var chg = g.add("dropdownlist", undefined, MODES); chg.selection = 0; chg.preferredSize.width = 110;
+        var chb = g.add("button", undefined, "Change");
+        g = row(pg); var eff = g.add("button", undefined, "Add Effector"), bake = g.add("button", undefined, "Bake to keys");
+        eff.helpTip = "Proximity: a null that pushes / scales / rotates / fades nearby layers or makes them look at it";
+        bake.helpTip = "Turn the grid's animation over the work area into keyframes (no expressions left)";
+
+        var pl = win.add("panel", undefined, "Layers"); pl.alignChildren = ["fill", "top"]; pl.margins = [8, 12, 8, 8]; pl.spacing = 4;
+        var list = pl.add("listbox", undefined, []); list.preferredSize = [280, 150];
+        g = row(pl);
+        var up = g.add("button", undefined, "Up"), dn = g.add("button", undefined, "Down"), rm = g.add("button", undefined, "Remove");
+        g = row(pl);
+        var add = g.add("button", undefined, "Add selected"), rep = g.add("button", undefined, "Replace");
+        add.helpTip = "Add the layers selected in the timeline to this grid";
+        rep.helpTip = "Swap the layer picked in the list for the layer selected in the timeline (same place, same animation)";
+        msg = win.add("statictext", undefined, "Select layers, pick a mode, CREATE GRID. Then keyframe the Grid null's controls (F3).", { multiline: true });
+        msg.preferredSize = [280, 56];
+
+        function grid() { var gs = GF.grids(); return (gl.selection && gs[gl.selection.index]) ? gs[gl.selection.index] : (gs[0] || null); }
+        function refresh() {
+            var gs = GF.grids(), keep = gl.selection ? gl.selection.text : "", i, k = 0, sel = list.selection ? list.selection.index : -1;
+            gl.removeAll();
+            for (i = 0; i < gs.length; i++) { gl.add("item", gs[i].name); if (gs[i].name === keep) k = i; }
+            if (gs.length) gl.selection = k;
+            list.removeAll(); current = [];
+            try { if (gs.length) current = GF.members(gs[k]); } catch (e) { current = []; }
+            for (i = 0; i < current.length; i++) list.add("item", (i + 1) + "   " + current[i].name);
+            if (sel >= 0 && sel < current.length) list.selection = sel;
         }
-
-        ui.cv = win.add("customButton", [0, 0, 320, 210]); ui.cv.preferredSize = [320, 210];
-        var sr = row(win); sr.add("statictext", undefined, "Preview");
-        ui.scrub = sr.add("slider", undefined, 100, 0, 100); ui.scrub.preferredSize.width = 240;
-        ui.tl = sr.add("statictext", undefined, "end"); ui.tl.preferredSize.width = 44;
-        ui.scrub.onChanging = ui.scrub.onChange = function () { ui.tl.text = ui.scrub.value >= 99.5 ? "end" : Math.round(ui.scrub.value) + "%"; redraw(); };
-
-        var tabs = win.add("tabbedpanel"); tabs.alignChildren = ["fill", "fill"]; tabs.preferredSize.width = 320;
-        var tL = tabs.add("tab", undefined, "Layout"), tK = tabs.add("tab", undefined, "Look"), tM = tabs.add("tab", undefined, "Motion");
-        tL.orientation = tK.orientation = tM.orientation = "column"; tL.alignChildren = tK.alignChildren = tM.alignChildren = ["fill", "top"];
-        var controls = {};
-
-        function slider(tab, key, label, mn, mx, fmt, step) {
-            var g = row(tab), l = g.add("statictext", undefined, label), s, t;
-            l.preferredSize.width = 74;
-            s = g.add("slider", undefined, G[key], mn, mx); s.preferredSize.width = 150;
-            t = g.add("statictext", undefined, fmt(G[key])); t.preferredSize.width = 52;
-            s.onChanging = s.onChange = function () {
-                var v = this.value; if (step) v = Math.round(v / step) * step;
-                G[key] = v; t.text = fmt(v); redraw();
-            };
-            controls[key] = { s: s, t: t, fmt: fmt, g: g, set: function (v) { s.value = v; t.text = fmt(v); } };
-            return controls[key];
-        }
-        function dd(tab, key, label, items, base) {
-            base = (base === undefined) ? 1 : base;
-            var g = row(tab), l = g.add("statictext", undefined, label), d;
-            l.preferredSize.width = 74;
-            d = g.add("dropdownlist", undefined, items); d.preferredSize.width = 150; d.selection = G[key] - base;
-            d.onChange = function () { if (d.selection) { G[key] = d.selection.index + base; updateEnabled(); redraw(); } };
-            controls[key] = { d: d, g: g, set: function (v) { d.selection = clamp(Math.round(v) - base, 0, items.length - 1); } };
-            return controls[key];
-        }
-        function check(tab, key, label) {
-            var c = tab.add("checkbox", undefined, label); c.value = !!G[key];
-            c.onClick = function () { G[key] = c.value ? 1 : 0; redraw(); };
-            controls[key] = { c: c, set: function (v) { c.value = !!v; } };
-            return controls[key];
-        }
-        var f0 = function (v) { return String(Math.round(v)); }, fp = function (v) { return Math.round(v) + "%"; }, fs = function (v) { return (Math.round(v * 10) / 10) + " s"; };
-        var fa = function (v) { return v < 0.5 ? "auto" : String(Math.round(v)); };
-
-        dd(tL, "layout", "Layout", LAYOUTS);
-        slider(tL, "count", "Tiles (none sel.)", 1, 400, f0, 1);
-        slider(tL, "cols", "Columns", 0, 40, fa, 1);
-        slider(tL, "gap", "Gap", 0, 150, fp, 1);
-        slider(tL, "radius", "Radius", 0, 1500, fa, 10);
-        slider(tL, "rowShift", "Brick shift", 0, 100, fp, 1);
-        slider(tL, "rot", "Rotate grid", -180, 180, function (v) { return Math.round(v) + "°"; }, 1);
-        check(tL, "fit", "Fit to frame");
-
-        slider(tK, "size", "Size", 10, 300, fp, 1);
-        slider(tK, "zStep", "Depth step", -400, 400, f0, 5);
-        slider(tK, "twist", "Twist", -360, 360, function (v) { return Math.round(v) + "°"; }, 5);
-        dd(tK, "orient", "Facing", ORIENTS);
-        slider(tK, "scaleGrad", "Size gradient", -100, 100, fp, 1);
-        slider(tK, "scaleVar", "Size random", 0, 100, fp, 1);
-        slider(tK, "posRand", "Offset random", 0, 300, f0, 5);
-        var sh = row(tK); ui.shuffle = sh.add("checkbox", undefined, "Shuffle layers"); ui.shuffle.onClick = function () { G.shuffle = ui.shuffle.value ? 1 : 0; redraw(); };
-        ui.dice = sh.add("button", undefined, "New seed"); ui.dice.preferredSize.width = 70;
-        ui.dice.onClick = function () { G.seed = Math.floor(Math.random() * 9000) + 1; redraw(); };
-        controls.shuffle = { set: function (v) { ui.shuffle.value = !!v; } };
-
-        dd(tM, "anim", "Animation", ANIMS);
-        dd(tM, "order", "Order", ORDERS);
-        slider(tM, "spread", "Stagger", 0, 8, fs, 0.1);
-        slider(tM, "dur", "Duration", 0.1, 3, fs, 0.05);
-        slider(tM, "pulse", "Pulse", 0, 150, fp, 1);
-        check(tM, "exit", "Animate out at the end");
-        dd(tM, "morph", "Morph to", ["None"].concat(LAYOUTS), 0);
-        slider(tM, "hold", "Hold", 0, 5, fs, 0.1);
-        slider(tM, "moveDur", "Morph time", 0.2, 4, fs, 0.1);
-
-        function updateEnabled() {
-            var L = G.layout, grid = (L === 1 || L === 6 || L === 7 || L === 8);
-            function en(k, v) { try { controls[k].g.enabled = v; } catch (e) { } }
-            en("cols", grid); en("rowShift", L === 1); en("rot", grid); en("radius", L === 2 || L === 3 || L === 4 || L === 5);
-            en("pulse", G.anim === 8); en("moveDur", G.morph > 0); en("hold", G.morph > 0 || G.exit);
-            en("count", true);
-        }
-
-        ui.go = win.add("button", undefined, "BUILD GRID");
-        var br = row(win); ui.save = br.add("button", undefined, "Save look"); ui.test = br.add("button", undefined, "Self-test");
-        ui.msg = win.add("statictext", undefined, "Select layers (or nothing for tiles), tweak, press BUILD GRID.", { multiline: true });
-        ui.msg.preferredSize = [320, 32];
-
-        function applyToControls() {
-            var k, c;
-            for (k in DEF) { c = controls[k]; if (c && c.set) c.set(G[k]); }
-            updateEnabled(); redraw();
-        }
-        ui.preset.onChange = function () {
-            if (!ui.preset.selection) return;
-            var p = presets[ui.preset.selection.index], seed = G.seed;
-            G = withDefaults(p.s); G.seed = seed;
-            applyToControls();
-        };
-
-        // ---- live preview
-        function drawPreview() {
-            readSel();
-            var g = ui.cv.graphics, w = ui.cv.size.width, h = ui.cv.size.height, N = sel.n > 0 ? sel.n : Math.round(G.count), kH = H0 / 1080;
-            var aspect = sel.aspect, cwN = aspect >= 1 ? 140 : 140 * aspect, chN = aspect >= 1 ? 140 / aspect : 140;
-            var env = { W: W0, H: H0, kH: kH, cw: cwN, ch: chN }, A = GF.items(G.layout, G, N, env), B = G.morph > 0 ? GF.items(G.morph, G, N, env) : null;
-            var plan = GF.plan(G, A, B, 0, kH), tNow = plan.end > 0 ? plan.end * ui.scrub.value / 100 : 0, st = GF.stateAt(plan, tNow);
-            var pad = 8, kc = Math.min((w - pad * 2) / W0, (h - pad * 2 - 14) / H0), ox = w / 2, oy = (h - 14) / 2, zoom = W0 * 50 / 36, i, order = [], s, p, f, hw, hh, a, c, cs, sn, pts, j, col;
-            function pen(cl, wd) { return g.newPen(g.PenType.SOLID_COLOR, cl, wd); }
-            function brush(cl) { return g.newBrush(g.BrushType.SOLID_COLOR, cl); }
-            g.newPath(); g.rectPath(0, 0, w, h); g.fillPath(brush([0.09, 0.09, 0.1, 1]));
-            g.newPath(); g.rectPath(ox - W0 * kc / 2, oy - H0 * kc / 2, W0 * kc, H0 * kc); g.fillPath(brush([0.14, 0.14, 0.16, 1]));
-            g.newPath(); g.rectPath(ox - W0 * kc / 2, oy - H0 * kc / 2, W0 * kc, H0 * kc); g.strokePath(pen([0.35, 0.35, 0.4, 1], 1));
-            for (i = 0; i < N; i++) order.push(i);
-            order.sort(function (x, y) { return st[y].z - st[x].z; });
-            for (j = 0; j < N; j++) {
-                i = order[j]; s = st[i]; f = (zoom + s.z) > 50 ? zoom / (zoom + s.z) : 0;
-                if (!f || s.op <= 1) continue;
-                hw = cwN * s.sc / 100 / 2 * f * kc; hh = chN * s.sc / 100 / 2 * f * kc;
-                p = [ox + s.x * f * kc, oy + s.y * f * kc];
-                a = rad(s.rz); c = Math.cos(a); sn = Math.sin(a);
-                pts = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]];
-                g.newPath();
-                g.moveTo(p[0] + pts[0][0] * c - pts[0][1] * sn, p[1] + pts[0][0] * sn + pts[0][1] * c);
-                for (a = 1; a < 4; a++) g.lineTo(p[0] + pts[a][0] * c - pts[a][1] * sn, p[1] + pts[a][0] * sn + pts[a][1] * c);
-                g.closePath();
-                var ph = N > 1 ? plan.rank[i] / (N - 1) : 0, al = clamp(s.op / 100, 0.1, 1) * clamp(0.45 + 0.55 * f, 0.3, 1);
-                col = [lerp(0.2, 0.2, ph), lerp(0.55, 0.85, ph), lerp(0.95, 0.75, ph), al];
-                g.fillPath(brush(col));
-                g.newPath(); g.moveTo(p[0] + pts[0][0] * c - pts[0][1] * sn, p[1] + pts[0][0] * sn + pts[0][1] * c);
-                for (a = 1; a < 4; a++) g.lineTo(p[0] + pts[a][0] * c - pts[a][1] * sn, p[1] + pts[a][0] * sn + pts[a][1] * c);
-                g.closePath(); g.strokePath(pen([1, 1, 1, 0.35 * al], 1));
-            }
-            g.drawString(LAYOUTS[G.layout - 1] + (G.morph > 0 ? " > " + LAYOUTS[G.morph - 1] : "") + "   " + N + " tiles" + (sel.n ? " (selected)" : " (placeholders)") + "   " + plan.end.toFixed(1) + " s",
-                pen([0.85, 0.85, 0.9, 1], 1), 8, h - 14);
-        }
-        ui.cv.onDraw = function () { try { drawPreview(); } catch (e) { } };
-
-        function guard(name, fn) {
-            app.beginUndoGroup(name);
-            try { return fn(); } catch (e) { alert(TITLE + ": " + e.toString() + (e.line ? " (line " + e.line + ")" : "")); return null; } finally { app.endUndoGroup(); }
-        }
-        ui.go.onClick = function () {
-            var c = app.project.activeItem; if (!isComp(c)) { alert(TITLE + ": open a composition first."); return; }
-            var r = guard(TITLE + " build", function () { return GF.build(c, c.selectedLayers, G, {}); });
-            if (r) {
-                ui.msg.text = "Built " + r.layers.length + " layers" + (r.threeD ? " in 3D" : "") + ", " + r.plan.end.toFixed(1) + " s. Parented to " + r.nul.name + " - move/rotate/scale it to move the whole grid. Press U to see keyframes." + (r.warnings.length ? " Notes: " + r.warnings[0] : "");
-                try { r.layers[0].selected = true; } catch (e) { }
-            }
-        };
-        ui.save.onClick = function () {
-            var nm = prompt("Name for this look:", "My grid"); if (!nm) return;
-            saveUser(nm, G); fillPresets(presets.length);
-        };
-        ui.test.onClick = function () {
-            if (!confirm("Build every layout and animation in a temporary comp (plus a 500-layer stress build)?")) return;
-            var rep; app.beginUndoGroup(TITLE + " self-test");
-            try { rep = GF.selfTest(); } catch (e) { rep = "Self-test failed: " + e.toString() + (e.line ? " (line " + e.line + ")" : ""); }
-            app.endUndoGroup(); alert(rep, TITLE + " self-test");
-        };
-
-        fillPresets(0);
-        ui.preset.selection = 0;
-        G = withDefaults(presets[0].s); applyToControls();
+        function idx() { return list.selection ? list.selection.index : -1; }
+        create.onClick = function () { act("Create grid", function () { return GF.create(mode.selection.index + 1, 12); }); };
+        gl.onChange = function () { list.removeAll(); current = []; try { current = GF.members(grid()); } catch (e) { } for (var i = 0; i < current.length; i++) list.add("item", (i + 1) + "   " + current[i].name); };
+        dup.onClick = function () { act("Duplicate grid", function () { return GF.duplicate(grid()); }); };
+        del.onClick = function () { act("Delete grid", function () { return GF.remove(grid()); }); };
+        ref.onClick = function () { refresh(); msg.text = "Refreshed: " + GF.grids().length + " grid(s) in this comp."; };
+        chb.onClick = function () { act("Change grid", function () { return GF.change(grid(), chg.selection.index + 1); }); };
+        eff.onClick = function () { act("Add effector", function () { return GF.addEffector(grid()); }); };
+        bake.onClick = function () { act("Bake grid", function () { return GF.bake(grid()); }); };
+        up.onClick = function () { var i = idx(); act("Move layer", function () { return GF.move(grid(), i, -1); }); if (i > 0) list.selection = i - 1; };
+        dn.onClick = function () { var i = idx(); act("Move layer", function () { return GF.move(grid(), i, 1); }); if (i >= 0 && i < current.length - 1) list.selection = i + 1; };
+        rm.onClick = function () { var i = idx(); act("Remove layer", function () { return GF.drop(grid(), i); }); };
+        add.onClick = function () { act("Add layers", function () { return GF.add(grid()); }); };
+        rep.onClick = function () { var i = idx(); act("Replace layer", function () { return GF.replace(grid(), i); }); };
+        win.onActivate = function () { try { refresh(); } catch (e) { } };
+        refresh();
         win.layout.layout(true);
         win.onResizing = win.onResize = function () { this.layout.resize(); };
         return win;
     }
 
-    try { if (typeof $ !== "undefined" && $.global) $.global.GridForge = GF; } catch (e0) { }
+    try { $.global.GridForge = GF; } catch (e0) { }
     if (typeof Panel !== "undefined" && typeof Window !== "undefined") {
         var w = buildUI(thisObj);
         if (w instanceof Window) { w.center(); w.show(); } else { w.layout.layout(true); }
     }
-
 })(this);
