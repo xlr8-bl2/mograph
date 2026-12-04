@@ -123,11 +123,12 @@
     TF.timing = function (S, U) {
         var st = S.unit !== 4 && U > 1 && S.stagger > 0.001;
         var es = S.unit !== 4 && U > 1 && S.exitStagger > 0.001;
-        var enterD = st ? U * S.stagger : Math.max(0.02, S.ramp);
-        var exitD = es ? U * S.exitStagger : Math.max(0.02, S.exitDur);
+        var pu = U <= 24;   // one selector per unit = exact timing; many units fall back to a flowing Offset
+        var enterD = st ? (pu ? (U - 1) * S.stagger + Math.max(0.02, S.ramp) : U * S.stagger) : Math.max(0.02, S.ramp);
+        var exitD = es ? (pu ? (U - 1) * S.exitStagger + Math.max(0.02, S.exitDur) : U * S.exitStagger) : Math.max(0.02, S.exitDur);
         var life = enterD + Math.max(0, S.hold) + exitD;
         var inD = Math.min(S.layerIn, life * 0.4), outD = Math.min(S.layerOut, life * 0.4);
-        return { st: st, es: es, enterD: enterD, exitD: exitD, life: life, inD: inD, outD: outD, tA: inD, tB: life - outD, settle: S.settle !== 0 };
+        return { st: st, es: es, pu: pu, enterD: enterD, exitD: exitD, life: life, inD: inD, outD: outD, tA: inD, tB: life - outD, settle: S.settle !== 0 };
     };
     function dirVec(dir, mag) {
         return dir === 2 ? [0, -mag] : (dir === 3 ? [0, mag] : (dir === 4 ? [-mag, 0] : (dir === 5 ? [mag, 0] : [0, 0])));
@@ -170,7 +171,7 @@
     }
     function key(prop, t, v, inInf, outInf) {
         prop.setValueAtTime(t, v);
-        if (inInf) { try { ease(prop, prop.nearestKeyIndex(t), inInf, outInf || 33); } catch (e) { } }
+        if (inInf || outInf) { try { ease(prop, prop.nearestKeyIndex(t), inInf || 1, outInf || 1); } catch (e) { } }
     }
     function clearKeys(prop) { var g = 0; try { while (prop.numKeys > 0 && g++ < 500) prop.removeKey(1); } catch (e) { } }
     function trySet(warn, label, fn) { try { fn(); } catch (e) { warn.push(label + ": " + e.toString()); } }
@@ -207,11 +208,47 @@
         if (entering) { key(off, t0, 0); key(off, t0 + D, sg * span); }
         else { key(off, t0, -sg * span); key(off, t0 + D, 0); }
     }
+    // delay rank of every unit for an order (1 forward, 2 reverse, 3 random)
+    TF.unitRanks = function (U, order, seed) {
+        var r = [], i, j, t, g = (Math.abs(Math.floor(seed * 7919 + 13)) % 2147483646) + 1;
+        for (i = 0; i < U; i++) r.push(order === 2 ? U - 1 - i : i);
+        if (order === 3) {
+            for (i = U - 1; i > 0; i--) { g = (g * 16807) % 2147483647; j = Math.floor((g - 1) / 2147483646 * (i + 1)); t = r[i]; r[i] = r[j]; r[j] = t; }
+        }
+        return r;
+    };
+    // Fast motion graphs: entrances start at full speed and land softly (low out / high in influence),
+    // exits start soft and leave at full speed.
+    var E_IN = [1, 8, 90, 1];      // first key out=8 | last key in=90
+    var E_OUT = [1, 90, 8, 1];     // first key out=90 | last key in=8
+
+    // one selector per unit, each keyframed on its own (exact stagger, fade time and easing)
+    function perUnitKeys(A, bo, U, ranks, t0, delayStep, dur, entering, warn) {
+        var u, sel, m, d;
+        for (u = 0; u < U; u++) {
+            sel = selOf(A, u === 0 ? 1 : 2);
+            trySet(warn, entering ? "enter keys" : "exit keys", function () {
+                sel.property("ADBE Text Percent Start").setValue(100 * u / U);
+                sel.property("ADBE Text Percent End").setValue(100 * (u + 1) / U);
+            });
+            adv(sel, "ADBE Text Range Type2", bo, warn);
+            adv(sel, "ADBE Text Selector Smoothness", 0, warn);
+            d = ranks[u] * delayStep;
+            (function (sel, d) {
+                trySet(warn, entering ? "enter keys" : "exit keys", function () {
+                    m = advProp(sel, "ADBE Text Selector Max Amount");
+                    if (entering) { if (d > 0.001) { key(m, t0, 100); key(m, t0 + d, 100, 1, E_IN[1]); } else key(m, t0, 100, 1, E_IN[1]); key(m, t0 + d + dur, 0, E_IN[2], 1); }
+                    else { if (d > 0.001) { key(m, t0, 0); key(m, t0 + d, 0, 1, E_OUT[1]); } else key(m, t0, 0, 1, E_OUT[1]); key(m, t0 + d + dur, 100, E_OUT[2], 1); }
+                });
+            })(sel, d);
+        }
+    }
+
     // everything at once: keyframes on the selector's Max Amount
     function amountKeys(sel, t0, D, entering) {
         var m = advProp(sel, "ADBE Text Selector Max Amount");
-        if (entering) { key(m, t0, 100); key(m, t0 + D, 0, 70, 33); }
-        else { key(m, t0, 0); key(m, t0 + D, 100, 70, 33); }
+        if (entering) { key(m, t0, 100, 1, E_IN[1]); key(m, t0 + D, 0, E_IN[2], 1); }
+        else { key(m, t0, 0, 1, E_OUT[1]); key(m, t0 + D, 100, E_OUT[2], 1); }
     }
 
     function addDarkWord(A, first, mk, w, W, S, t0, T, warn) {
@@ -227,7 +264,7 @@
             ts = t0 + (T.st ? ws * S.stagger : 0) + S.swDelay;
             trySet(warn, "dark keys", function () {
                 m = advProp(sel, "ADBE Text Selector Max Amount");
-                key(m, t0, 0); key(m, ts, 0); key(m, ts + S.swDur, 100, 60, 33);
+                key(m, t0, 0); key(m, ts, 0, 1, E_IN[1]); key(m, ts + S.swDur, 100, E_IN[2], 1);
             });
         }
     }
@@ -268,7 +305,9 @@
             ["ADBE Text Scale 3D", [S.inScale, S.inScale, S.inScale]], ["ADBE Text Blur", [S.inBlurX * kH, S.inBlurY * kH]]], warn);
         sel = selOf(A, 1);
         adv(sel, "ADBE Text Range Type2", bo, warn);
-        if (T.st) {
+        if (T.st && T.pu) {
+            perUnitKeys(A, bo, U, TF.unitRanks(U, S.order, 1), t0, S.stagger, Math.max(0.02, S.ramp), true, warn);
+        } else if (T.st) {
             adv(sel, "ADBE Text Selector Smoothness", clamp(100 * S.ramp / S.stagger / 4, 20, 60), warn);
             if (rnd) { adv(sel, "ADBE Text Randomize Order", 1, warn); adv(sel, "ADBE Text Random Seed", 1, warn); }
             trySet(warn, "enter keys", function () { offsetKeys(sel, t0, T.enterD, U, fwd, true); });
@@ -283,7 +322,9 @@
         sel = selOf(A, 1);
         adv(sel, "ADBE Text Range Type2", bo, warn);
         tx = t0 + T.life - T.exitD;
-        if (T.es) {
+        if (T.es && T.pu) {
+            perUnitKeys(A, bo, U, TF.unitRanks(U, S.order, 2), tx, S.exitStagger, Math.max(0.02, S.exitDur), false, warn);
+        } else if (T.es) {
             adv(sel, "ADBE Text Selector Smoothness", 50, warn);
             if (rnd) { adv(sel, "ADBE Text Randomize Order", 1, warn); adv(sel, "ADBE Text Random Seed", 2, warn); }
             trySet(warn, "exit keys", function () { offsetKeys(sel, tx, T.exitD, U, fwd, false); });
@@ -296,18 +337,21 @@
 
     // Sanity check straight from AE: at mid-hold no animator may still hide the text.
     function verifyLayer(L, T, t0) {
-        var w = [], th = t0 + T.enterD + (T.life - T.enterD - T.exitD) / 2, an, i, A, sel, m, o, st, vis;
+        var w = [], th = t0 + T.enterD + (T.life - T.enterD - T.exitD) / 2, an, i, A, sels, k, sel, m, o, st, vis;
         try {
             an = L.property("ADBE Text Properties").property("ADBE Text Animators");
             for (i = 1; i <= an.numProperties; i++) {
                 A = an.property(i);
                 if (A.name !== "TF Enter" && A.name !== "TF Exit") continue;
-                sel = A.property("ADBE Text Selectors").property(1);
-                m = advProp(sel, "ADBE Text Selector Max Amount").valueAtTime(th, false);
-                o = sel.property("ADBE Text Percent Offset").valueAtTime(th, false);
+                sels = A.property("ADBE Text Selectors");
                 st = (A.name === "TF Enter") ? T.st : T.es;
-                vis = st ? Math.abs(o) >= 99.9 : m <= 0.01;
-                if (!vis) w.push(A.name + " still hides the text at mid-hold (offset " + Math.round(o) + ", amount " + Math.round(m) + ")");
+                for (k = 1; k <= sels.numProperties; k++) {
+                    sel = sels.property(k);
+                    m = advProp(sel, "ADBE Text Selector Max Amount").valueAtTime(th, false);
+                    o = sel.property("ADBE Text Percent Offset").valueAtTime(th, false);
+                    vis = (st && !T.pu) ? Math.abs(o) >= 99.9 : m <= 0.01;
+                    if (!vis) { w.push(A.name + " still hides the text at mid-hold (offset " + Math.round(o) + ", amount " + Math.round(m) + ")"); break; }
+                }
             }
         } catch (e) { }
         return w;
@@ -352,8 +396,8 @@
             return p;
         }
         // key table: time, scale, legacy drift fraction, ease in / out influence
-        ks = settle ? [[t0, S.startScale, 0, 0, 0], [tA, 100, 0, 80, 33], [tB, S.endScale, 1, 25, 60], [tC, S.exitScale, 1.12, 70, 33]]
-                    : [[t0, S.startScale, 0, 0, 0], [tB, S.endScale, 1, 72, 30], [tC, S.exitScale, 1.12, 55, 33]];
+        ks = settle ? [[t0, S.startScale, 0, 0, 6], [tA, 100, 0, 92, 25], [tB, S.endScale, 1, 55, 72], [tC, S.exitScale, 1.12, 8, 0]]
+                    : [[t0, S.startScale, 0, 0, 5], [tB, S.endScale, 1, 90, 75], [tC, S.exitScale, 1.12, 8, 0]];
         if (moves && !depth) for (i = 0; i < ks.length; i++) key(sc, ks[i][0], sv(ks[i][1]), ks[i][3], ks[i][4]);
         if (drifts || (moves && depth)) for (i = 0; i < ks.length; i++) { f = frac(ks[i][1], ks[i][2]); key(pos, ks[i][0], pv(drifts ? f : 0, ks[i][1]), ks[i][3], ks[i][4]); }
         if (tilt) {
