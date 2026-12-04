@@ -1,648 +1,593 @@
 /*
- TextFlow 1.0 - fast kinetic-text sequencer for After Effects 2020 (v17.0)+
+ TextFlow 2.0 - one-click kinetic text for After Effects 2020 (v17.0)+
  Install: copy to  Scripts/ScriptUI Panels/TextFlow.jsx  -> Window > TextFlow.jsx
 
- What it does
-  Type phrases (one per line), pick a preset, press Build. You get one text layer per phrase,
-  laid out in time, each animated with:
-    * per-character / word / line / whole-phrase blur-in, rise and scale-in (staggered)
-    * accent colour -> dark colour switch, with an optional left-to-right accent gradient
-    * a "camera throw": the phrase starts big and near the camera, settles, then drifts away
-      and exits shrinking, blurring and fading (2D scale, or real camera depth in 3D)
-    * letter-by-letter typewriter, big close-up slides with horizontal blur streaks, line fades
-  Everything lives on the layer as Effect Controls ("TF ..."), so it is fully editable and
-  keyframable afterwards. Trim a layer's in/out points to retime it - the entrance is anchored
-  to the in point and the exit to the out point.
+ Type phrases (one per line), pick a look, watch the preview, press ANIMATE.
+ Everything is made of REAL KEYFRAMES and native text animators (no expressions at all, so no
+ expression errors): open the layer in the timeline, press U, and drag any keyframe.
 
- Markup in the text box:
-    {accent words}      words wrapped in braces get the accent colour (and never switch to dark)
-    //                  line break inside a phrase
-    @key phrase text    use a different preset for just that line (keys: see preset list)
+   {word}    accent colour (stays coloured)        //   line break inside a phrase
+   @key text per-line preset (rise throw floor type wthrow slide logo lines pop)
 
- Technique: text animators with Expression Selectors (no "Based On" dependency: words / letters /
- lines are worked out inside the expression), one Expression per property, no effects, no
- pre-comps - light enough for slow machines. Plain ES3 ExtendScript; the expressions avoid ES6.
+ Select text layers first and Animate re-styles them instead of building new ones.
+ Plain ES3 ExtendScript. Panel drawing and keyframes only - light enough for slow machines.
 */
 (function (thisObj) {
 
     var TF = {};
     var TITLE = "TextFlow";
-    var SETTINGS = "TextFlow";
+    var SETTINGS = "TextFlow2";
 
-    // ------------------------------------------------------------------ utils
     function num(v, d) { var n = parseFloat(v); return isNaN(n) ? d : n; }
+    function clamp(x, a, b) { return Math.min(b, Math.max(a, x)); }
     function now() { return new Date().getTime(); }
-    function hex(h, d) {
-        h = String(h || "").replace(/[^0-9a-fA-F]/g, "");
-        if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
-        if (h.length !== 6) h = d || "FFFFFF";
-        return [parseInt(h.substr(0, 2), 16) / 255, parseInt(h.substr(2, 2), 16) / 255, parseInt(h.substr(4, 2), 16) / 255, 1];
-    }
-    function parade(L) { return L.property("ADBE Effect Parade"); }
     function isComp(c) { return c && (c instanceof CompItem); }
     function isText(L) { return L && (L instanceof TextLayer); }
+    function copy(o) { var k, r = {}; for (k in o) r[k] = o[k]; return r; }
+    function copy2(a, b) { var r = copy(a), k; for (k in b) r[k] = b[k]; return r; }
+    function hexRGB(h) { return [parseInt(h.substr(0, 2), 16) / 255, parseInt(h.substr(2, 2), 16) / 255, parseInt(h.substr(4, 2), 16) / 255, 1]; }
+    function rgbInt(c) { return (Math.round(c[0] * 255) << 16) | (Math.round(c[1] * 255) << 8) | Math.round(c[2] * 255); }
+    function intRGB(v) { return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255, 1]; }
 
-    // ---------------------------------------------------------- control table
-    // name, kind (s slider, c checkbox, col colour), default
-    var CTRL = [
-        ["TF Unit", "s", 2],            // 1 letters, 2 words, 3 lines, 4 whole phrase
-        ["TF Order", "s", 1],           // 1 forward, 2 reverse, 3 centre-out, 4 random
-        ["TF Seed", "s", 1],
-        ["TF Stagger", "s", 0.13],      // seconds between units
-        ["TF Ramp", "s", 0.28],         // seconds each unit takes to fully enter
-        ["TF Ease", "s", 3],            // 1 linear ... 5 very soft landing
-        ["TF In Blur X", "s", 18],
-        ["TF In Blur Y", "s", 18],
-        ["TF In Rise", "s", 36],        // px the unit rises from
-        ["TF In Scale", "s", 100],      // % scale the unit starts from
-        ["TF Exit Dur", "s", 0.17],
-        ["TF Exit Stagger", "s", 0],
-        ["TF Out Blur X", "s", 20],
-        ["TF Out Blur Y", "s", 8],
-        ["TF Out Rise", "s", 0],
-        ["TF Out Scale", "s", 90],
-        ["TF Color Switch", "c", 1],    // accent -> dark
-        ["TF Switch Delay", "s", 0.15],
-        ["TF Switch Dur", "s", 0.32],
-        ["TF Accent Stays", "c", 1],    // braced words never switch
-        ["TF Gradient", "c", 1],        // accent A -> B across the accent span
-        ["TF Accent A", "col", [0.122, 0.373, 0.839, 1]],
-        ["TF Accent B", "col", [0.220, 0.725, 0.831, 1]],
-        ["TF Dark", "col", [0.149, 0.137, 0.122, 1]],
-        ["TF Accent Mask 1", "s", 0],   // word bits 0-15 (managed by the builder)
-        ["TF Accent Mask 2", "s", 0],   // word bits 16-31
-        ["TF Layer In", "s", 0.14],     // whole-layer entrance seconds
-        ["TF Layer Out", "s", 0.17],    // whole-layer exit seconds
-        ["TF Layer Ease", "s", 3],
-        ["TF Start Scale", "s", 100],   // % at the in point (>100 = near the camera)
-        ["TF End Scale", "s", 86],      // % reached by the end of the drift (<100 = away)
-        ["TF Exit Scale", "s", 80],     // % at the out point
-        ["TF Drift Ease", "s", 1.3],
-        ["TF Drift X", "s", 0],         // px travelled over the layer's life
-        ["TF Drift Y", "s", 0],
-        ["TF 3D Depth", "c", 0]         // use camera depth (Z) instead of 2D scale for the throw
-    ];
-    var CKIND = { s: "ADBE Slider Control", c: "ADBE Checkbox Control", col: "ADBE Color Control" };
-
-    // ----------------------------------------------------------------- presets
-    // Measured from the reference video (30 fps): word stagger ~0.13 s, phrase entrance ~0.13 s from
-    // ~136% size + blur, steady drift to ~65%, exit ~0.17 s, letters ~0.07 s each, colour switch
-    // ~0.3 s after a word lands. Blur / rise values are for a 1080p comp and scale with height.
+    // ------------------------------------------------------------------ looks
+    // unit 1 letters / 2 words / 3 lines / 4 whole phrase.  order 1 forward 2 reverse 3 random.
+    // dir 1 straight, 2 up, 3 down, 4 left, 5 right (drift = px at 1080p).  Times in seconds.
+    var DEF = {
+        unit: 2, order: 1, stagger: 0.13, ramp: 0.28,
+        inBlurX: 18, inBlurY: 18, inRise: 36, inScale: 100,
+        exitDur: 0.17, exitStagger: 0, outBlurX: 20, outBlurY: 8, outRise: 0, outScale: 90,
+        swNow: 1, swDelay: 0.15, swDur: 0.32, gradient: 1, accent: "marked",
+        layerIn: 0.14, layerOut: 0.17, startScale: 100, endScale: 88, exitScale: 82,
+        dir: 1, drift: 0, tilt: 0, hold: 0.35, size: 1
+    };
     var PRESETS = [
-        { key: "rise", name: "Words Rise (blue to dark)", hold: 0.35, accent: "marked", size: 1,
-          ctl: { "TF Unit": 2, "TF Stagger": 0.13, "TF Ramp": 0.28, "TF In Blur X": 18, "TF In Blur Y": 18, "TF In Rise": 36,
-                 "TF Exit Dur": 0.17, "TF Out Blur X": 20, "TF Out Blur Y": 8, "TF Out Scale": 90,
-                 "TF Color Switch": 1, "TF Switch Delay": 0.15, "TF Switch Dur": 0.32, "TF Gradient": 1,
-                 "TF Layer In": 0.01, "TF Layer Out": 0.17, "TF Start Scale": 100, "TF End Scale": 88, "TF Exit Scale": 82 } },
-        { key: "throw", name: "Camera Throw (near to far)", hold: 0.8, accent: "all", size: 1,
-          ctl: { "TF Unit": 4, "TF Stagger": 0, "TF Ramp": 0.13, "TF In Blur X": 22, "TF In Blur Y": 22, "TF In Rise": 0,
-                 "TF Exit Dur": 0.17, "TF Out Blur X": 24, "TF Out Blur Y": 12, "TF Out Scale": 100,
-                 "TF Color Switch": 0, "TF Gradient": 1,
-                 "TF Layer In": 0.13, "TF Layer Out": 0.17, "TF Start Scale": 136, "TF End Scale": 66, "TF Exit Scale": 55, "TF Drift Ease": 1.3 } },
-        { key: "type", name: "Typewriter (letters)", hold: 0.9, accent: "marked", size: 1,
-          ctl: { "TF Unit": 1, "TF Stagger": 0.07, "TF Ramp": 0.12, "TF Ease": 2, "TF In Blur X": 8, "TF In Blur Y": 8, "TF In Rise": 0,
-                 "TF Exit Dur": 0.15, "TF Out Blur X": 14, "TF Out Blur Y": 6, "TF Out Scale": 96,
-                 "TF Color Switch": 0, "TF Gradient": 1,
-                 "TF Layer In": 0.01, "TF Layer Out": 0.15, "TF Start Scale": 100, "TF End Scale": 94, "TF Exit Scale": 90 } },
-        { key: "wthrow", name: "Words Throw (word rise + camera throw)", hold: 0.7, accent: "all", size: 1,
-          ctl: { "TF Unit": 2, "TF Stagger": 0.1, "TF Ramp": 0.22, "TF In Blur X": 16, "TF In Blur Y": 16, "TF In Rise": 24,
-                 "TF Exit Dur": 0.17, "TF Out Blur X": 22, "TF Out Blur Y": 10, "TF Out Scale": 100,
-                 "TF Color Switch": 0, "TF Gradient": 1,
-                 "TF Layer In": 0.3, "TF Layer Out": 0.17, "TF Start Scale": 122, "TF End Scale": 70, "TF Exit Scale": 60 } },
-        { key: "slide", name: "Big Slide (close-up, streak exit)", hold: 1.1, accent: "marked", size: 2.3,
-          ctl: { "TF Unit": 2, "TF Stagger": 0.08, "TF Ramp": 0.3, "TF In Blur X": 30, "TF In Blur Y": 4, "TF In Rise": 0,
-                 "TF Exit Dur": 0.22, "TF Out Blur X": 60, "TF Out Blur Y": 0, "TF Out Scale": 100,
-                 "TF Color Switch": 1, "TF Switch Delay": 0.1, "TF Switch Dur": 0.25, "TF Gradient": 0,
-                 "TF Layer In": 0.01, "TF Layer Out": 0.2, "TF Start Scale": 100, "TF End Scale": 100, "TF Exit Scale": 100,
-                 "TF Drift X": -140 } },
-        { key: "logo", name: "Logo Reveal (big letters)", hold: 1.6, accent: "none", size: 2,
-          ctl: { "TF Unit": 1, "TF Stagger": 0.09, "TF Ramp": 0.22, "TF Ease": 2, "TF In Blur X": 12, "TF In Blur Y": 12, "TF In Rise": 0,
-                 "TF Exit Dur": 0.2, "TF Out Blur X": 10, "TF Out Blur Y": 10, "TF Out Scale": 100,
-                 "TF Color Switch": 0, "TF Gradient": 0,
-                 "TF Layer In": 0.01, "TF Layer Out": 0.2, "TF Start Scale": 100, "TF End Scale": 100, "TF Exit Scale": 100 } },
-        { key: "lines", name: "Line Fade (subtitle lines)", hold: 1.2, accent: "marked", size: 0.55,
-          ctl: { "TF Unit": 3, "TF Stagger": 0.25, "TF Ramp": 0.5, "TF In Blur X": 10, "TF In Blur Y": 10, "TF In Rise": 30,
-                 "TF Exit Dur": 0.3, "TF Exit Stagger": 0.1, "TF Out Blur X": 8, "TF Out Blur Y": 8, "TF Out Scale": 100,
-                 "TF Color Switch": 0, "TF Gradient": 0,
-                 "TF Layer In": 0.01, "TF Layer Out": 0.3, "TF Start Scale": 100, "TF End Scale": 100, "TF Exit Scale": 100 } },
-        { key: "pop", name: "Pop (whole phrase)", hold: 0.9, accent: "marked", size: 1,
-          ctl: { "TF Unit": 4, "TF Stagger": 0, "TF Ramp": 0.25, "TF In Blur X": 12, "TF In Blur Y": 12, "TF In Rise": 20, "TF In Scale": 90,
-                 "TF Exit Dur": 0.2, "TF Out Blur X": 10, "TF Out Blur Y": 10, "TF Out Scale": 90,
-                 "TF Color Switch": 0, "TF Gradient": 0,
-                 "TF Layer In": 0.01, "TF Layer Out": 0.2, "TF Start Scale": 100, "TF End Scale": 100, "TF Exit Scale": 100 } }
+        { key: "rise", name: "Words Rise (blue to dark)", unit: 2, stagger: 0.13, ramp: 0.28, layerIn: 0.01, hold: 0.35 },
+        { key: "throw", name: "Camera Throw (near to far)", unit: 4, ramp: 0.13, inBlurX: 22, inBlurY: 22, inRise: 0, outBlurX: 24, outBlurY: 12, outScale: 100,
+          swNow: 0, accent: "all", layerIn: 0.13, startScale: 136, endScale: 66, exitScale: 55, dir: 2, drift: 50, hold: 0.8 },
+        { key: "floor", name: "Thrown Away (up the Y axis, tilted)", unit: 4, ramp: 0.15, inBlurX: 20, inBlurY: 20, inRise: 0, outBlurX: 26, outBlurY: 14, outScale: 100,
+          swNow: 0, accent: "all", layerIn: 0.16, layerOut: 0.2, startScale: 150, endScale: 42, exitScale: 30, dir: 2, drift: 190, tilt: 58, hold: 0.9 },
+        { key: "type", name: "Typewriter (letters)", unit: 1, stagger: 0.07, ramp: 0.12, inBlurX: 8, inBlurY: 8, inRise: 0, outBlurX: 14, outBlurY: 6, outScale: 96,
+          swNow: 0, gradient: 1, exitDur: 0.15, layerIn: 0.01, layerOut: 0.15, endScale: 94, exitScale: 90, hold: 0.9 },
+        { key: "wthrow", name: "Words Throw (rise + camera throw)", unit: 2, stagger: 0.1, ramp: 0.22, inBlurX: 16, inBlurY: 16, inRise: 24, outBlurX: 22, outBlurY: 10, outScale: 100,
+          swNow: 0, accent: "all", layerIn: 0.3, startScale: 122, endScale: 70, exitScale: 60, dir: 2, drift: 40, hold: 0.7 },
+        { key: "slide", name: "Big Slide (close-up, streak exit)", unit: 2, stagger: 0.08, ramp: 0.3, inBlurX: 30, inBlurY: 4, inRise: 0, exitDur: 0.22, outBlurX: 60, outBlurY: 0, outScale: 100,
+          swDelay: 0.1, swDur: 0.25, gradient: 0, layerIn: 0.01, layerOut: 0.2, endScale: 100, exitScale: 100, dir: 4, drift: 140, hold: 1.1, size: 2.3 },
+        { key: "logo", name: "Logo Reveal (big letters)", unit: 1, stagger: 0.09, ramp: 0.22, inBlurX: 12, inBlurY: 12, inRise: 0, exitDur: 0.2, outBlurX: 10, outBlurY: 10, outScale: 100,
+          swNow: 0, gradient: 0, accent: "none", layerIn: 0.01, layerOut: 0.2, endScale: 100, exitScale: 100, hold: 1.6, size: 2 },
+        { key: "lines", name: "Line Fade (subtitle lines)", unit: 3, stagger: 0.25, ramp: 0.5, inBlurX: 10, inBlurY: 10, inRise: 30, exitDur: 0.3, exitStagger: 0.1, outBlurX: 8, outBlurY: 8, outScale: 100,
+          swNow: 0, gradient: 0, layerIn: 0.01, layerOut: 0.3, endScale: 100, exitScale: 100, hold: 1.2, size: 0.55 },
+        { key: "pop", name: "Pop (whole phrase)", unit: 4, ramp: 0.25, inBlurX: 12, inBlurY: 12, inRise: 20, inScale: 90, exitDur: 0.2, outBlurX: 10, outBlurY: 10, outScale: 90,
+          swNow: 0, gradient: 0, layerIn: 0.01, layerOut: 0.2, endScale: 100, exitScale: 100, hold: 0.9 }
     ];
+    (function () { var i, p, k; for (i = 0; i < PRESETS.length; i++) { p = copy(DEF); for (k in PRESETS[i]) p[k] = PRESETS[i][k]; PRESETS[i] = p; } })();
 
-    // user presets (stored with app.settings)
     function loadUserPresets() {
-        var out = [], names = "", arr, i, raw, parts, p, j, kv, ctl;
-        try { if (app.settings.haveSetting(SETTINGS, "userPresets")) names = app.settings.getSetting(SETTINGS, "userPresets"); } catch (e) { }
+        var out = [], names = "", arr, i, raw, parts, j, kv, p;
+        try { if (app.settings.haveSetting(SETTINGS, "names")) names = app.settings.getSetting(SETTINGS, "names"); } catch (e) { }
         arr = names ? names.split("|") : [];
         for (i = 0; i < arr.length; i++) {
             if (!arr[i]) continue;
             try {
-                raw = app.settings.getSetting(SETTINGS, "p_" + arr[i]);
-                parts = raw.split(";"); p = { key: "u" + i, name: arr[i], hold: 0.8, accent: "marked", size: 1, ctl: {}, user: true };
+                raw = app.settings.getSetting(SETTINGS, "p_" + arr[i]); parts = raw.split(";");
+                p = copy(DEF); p.key = "u" + i; p.name = arr[i]; p.user = true;
                 for (j = 0; j < parts.length; j++) {
-                    kv = parts[j].split("=");
-                    if (kv.length < 2) continue;
-                    if (kv[0] === "hold") p.hold = num(kv[1], 0.8);
-                    else if (kv[0] === "accent") p.accent = kv[1];
-                    else if (kv[0] === "size") p.size = num(kv[1], 1);
-                    else p.ctl[kv[0]] = num(kv[1], 0);
+                    kv = parts[j].split("="); if (kv.length < 2) continue;
+                    p[kv[0]] = (kv[0] === "accent") ? kv[1] : num(kv[1], DEF[kv[0]]);
                 }
                 out.push(p);
             } catch (e2) { }
         }
         return out;
     }
-    function saveUserPreset(p) {
-        var k, s = ["hold=" + p.hold, "accent=" + p.accent, "size=" + p.size], names = "", arr, i, found = false;
-        for (k in p.ctl) s.push(k + "=" + p.ctl[k]);
-        app.settings.saveSetting(SETTINGS, "p_" + p.name, s.join(";"));
-        try { if (app.settings.haveSetting(SETTINGS, "userPresets")) names = app.settings.getSetting(SETTINGS, "userPresets"); } catch (e) { }
+    function saveUserPreset(S, name) {
+        var k, s = [], names = "", arr, i, found = false;
+        for (k in DEF) s.push(k + "=" + S[k]);
+        app.settings.saveSetting(SETTINGS, "p_" + name, s.join(";"));
+        try { if (app.settings.haveSetting(SETTINGS, "names")) names = app.settings.getSetting(SETTINGS, "names"); } catch (e) { }
         arr = names ? names.split("|") : [];
-        for (i = 0; i < arr.length; i++) if (arr[i] === p.name) found = true;
-        if (!found) arr.push(p.name);
-        app.settings.saveSetting(SETTINGS, "userPresets", arr.join("|"));
+        for (i = 0; i < arr.length; i++) if (arr[i] === name) found = true;
+        if (!found) arr.push(name);
+        app.settings.saveSetting(SETTINGS, "names", arr.join("|"));
     }
-    function allPresets() { return PRESETS.concat(loadUserPresets()); }
-    function findPreset(list, key) {
-        var i;
-        for (i = 0; i < list.length; i++) if (list[i].key === key || list[i].name === key) return list[i];
-        return null;
-    }
+    function allPresets() { var u = []; try { u = loadUserPresets(); } catch (e) { } return PRESETS.concat(u); }
+    function findPreset(list, key) { var i; for (i = 0; i < list.length; i++) if (list[i].key === key) return list[i]; return null; }
 
-    // ------------------------------------------------------------- expressions
-    // Shared prelude for expression selectors: works out which unit (letter / word / line / phrase)
-    // the current character belongs to, accent flag and gradient position.
-    var SEL_PRE = [
-        'var L_=thisLayer;function P(n){return L_.effect(n)(1).value}',
-        'function eo(x,p){x=clamp(x,0,1);return 1-Math.pow(1-x,p)}',
-        'function ei(x,p){x=clamp(x,0,1);return Math.pow(x,p)}',
-        'var S=String(text.sourceText.value),n=S.length,ci=textIndex-1,m1=P("TF Accent Mask 1"),m2=P("TF Accent Mask 2"),',
-        'W=0,C=0,Ln=0,wi=0,cx=0,li=0,inW=false,aMin=1e9,aMax=-1,isA=false,k,c,nl,sp,ac;',
-        'for(k=0;k<n;k++){c=S.charAt(k);nl=(c=="\\r"||c=="\\n");sp=nl||c==" "||c=="\\t";',
-        'if(nl){if(k<ci)li++;Ln++;inW=false;continue}if(sp){inW=false;continue}',
-        'if(!inW){W++;inW=true}',
-        'ac=W-1<16?Math.floor(m1/Math.pow(2,W-1))%2==1:Math.floor(m2/Math.pow(2,W-17))%2==1;',
-        'if(k==ci){wi=W-1;cx=C;isA=ac}if(ac){if(k<aMin)aMin=k;if(k>aMax)aMax=k}C++}Ln++;',
-        'var un=Math.round(P("TF Unit")),U=Math.max(1,un==1?C:(un==2?W:(un==3?Ln:1))),u=un==1?cx:(un==2?wi:(un==3?li:0)),',
-        'od=Math.round(P("TF Order")),r=u;',
-        'if(od==2)r=U-1-u;else if(od==3)r=Math.abs(u-(U-1)/2)*2;else if(od==4){seedRandom(P("TF Seed")+u,true);r=random(0,U-1)}',
-        'var ease=Math.max(.2,P("TF Ease")),tin=time-L_.inPoint,ramp=Math.max(.001,P("TF Ramp")),off=r*P("TF Stagger"),pe=clamp((tin-off)/ramp,0,1),',
-        'exD=Math.max(.001,P("TF Exit Dur")),exO=(U-1-r)*P("TF Exit Stagger"),px=clamp((time-(L_.outPoint-exD-exO))/exD,0,1);'
-    ].join("");
-
-    var SEL_TAIL = {
-        base: '100',
-        grad: 'P("TF Gradient")&&isA&&aMax>aMin?100*clamp((ci-aMin)/(aMax-aMin),0,1):0',
-        dark: 'var ps=clamp((tin-off-P("TF Switch Delay"))/Math.max(.001,P("TF Switch Dur")),0,1);ps=ps*ps*(3-2*ps);(isA&&P("TF Accent Stays"))?0:100*(P("TF Color Switch")?ps:1)',
-        enter: '100*(1-eo(pe,ease))',
-        exit: '100*ei(px,ease)'
-    };
-    TF.selectorExpr = function (which) { return SEL_PRE + SEL_TAIL[which]; };
-
-    var LAYER_PRE = [
-        'var L_=thisLayer;function P(n){return L_.effect(n)(1).value}',
-        'function eo(x,p){x=clamp(x,0,1);return 1-Math.pow(1-x,p)}function ei(x,p){x=clamp(x,0,1);return Math.pow(x,p)}',
-        'var tin=time-L_.inPoint,tout=L_.outPoint-time,life=Math.max(.001,L_.outPoint-L_.inPoint),',
-        'ed=Math.max(.001,P("TF Layer In")),xd=Math.max(.001,P("TF Layer Out")),pe=Math.max(.2,P("TF Layer Ease")),',
-        's0=P("TF Start Scale"),s1=P("TF End Scale"),s2=P("TF Exit Scale"),de=Math.max(.2,P("TF Drift Ease")),s;',
-        'var dp=Math.pow(clamp((tin-ed)/Math.max(.001,life-ed-xd),0,1),de);',
-        'if(tin<ed)s=lerp(eo(tin/ed,pe),s0,100);else if(tout>xd)s=lerp(dp,100,s1);else s=lerp(ei(1-tout/xd,pe),s1,s2);',
-        'var dz=P("TF 3D Depth")&&value.length==3;'
-    ].join("");
-    TF.scaleExpr = LAYER_PRE + 'dz?value:mul(value,s/100)';
-    TF.positionExpr = LAYER_PRE +
-        'var q=clamp(tin/life,0,1),dx=P("TF Drift X")*q,dy=P("TF Drift Y")*q,zm=thisComp.width*50/36;' +
-        'try{zm=thisComp.activeCamera.cameraOption.zoom}catch(err){}' +
-        'var p=value.length==3?add(value,[dx,dy,dz?zm*(100/s-1):0]):add(value,[dx,dy]);p';
-
-    // ------------------------------------------------------------ build pieces
-    function addCtl(L, name, kind, def) {
-        var f = parade(L).addProperty(CKIND[kind]);
-        f.name = name;
-        f.property(1).setValue(def);
-        return f;
-    }
-    function setCtl(L, name, v) {
-        var f = parade(L).property(name);
-        if (f) f.property(1).setValue(v);
-    }
-    function getCtl(L, name) {
-        var f = parade(L).property(name);
-        return f ? f.property(1).value : null;
-    }
-
-    function ensureControls(L) {
-        var i, c;
-        for (i = 0; i < CTRL.length; i++) {
-            c = CTRL[i];
-            if (!parade(L).property(c[0])) addCtl(L, c[0], c[1], c[2]);
-        }
-    }
-
-    // text animators; returns {made: n, warnings: []}
-    function addAnimator(L, name, amountExpr, props) {
-        var A, sels, sel, i, pg, p, k, warn = [];
-        A = L.property("ADBE Text Properties").property("ADBE Text Animators").addProperty("ADBE Text Animator");
-        A.name = name;
-        sels = A.property("ADBE Text Selectors");
-        sel = sels.addProperty("ADBE Text Expressible Selector");
-        sel.property("ADBE Text Expressible Amount").expression = amountExpr;
-        for (i = sels.numProperties; i >= 1; i--) {        // drop the default Range Selector
-            try { if (sels.property(i).matchName !== "ADBE Text Expressible Selector") sels.property(i).remove(); } catch (e) { warn.push("selector cleanup: " + e); }
-        }
-        pg = A.property("ADBE Text Animator Properties");
-        for (k = 0; k < props.length; k++) {
-            try {
-                p = pg.addProperty(props[k][0]);
-                if (props[k][1] !== undefined && props[k][1] !== null) p.setValue(props[k][1]);
-                if (props[k][2]) p.expression = props[k][2];
-            } catch (e2) { warn.push(props[k][0] + ": " + e2); }
-        }
-        return warn;
-    }
-
-    function addAnimators(L, kScale) {
-        var warn = [], w;
-        var fillA = 'effect("TF Accent A")(1)', fillB = 'effect("TF Accent B")(1)', fillD = 'effect("TF Dark")(1)';
-        w = addAnimator(L, "TF Base Color", TF.selectorExpr("base"), [["ADBE Text Fill Color", [0.12, 0.37, 0.84], fillA]]); warn = warn.concat(w);
-        w = addAnimator(L, "TF Gradient", TF.selectorExpr("grad"), [["ADBE Text Fill Color", [0.22, 0.72, 0.83], fillB]]); warn = warn.concat(w);
-        w = addAnimator(L, "TF Color Switch", TF.selectorExpr("dark"), [["ADBE Text Fill Color", [0.15, 0.14, 0.12], fillD]]); warn = warn.concat(w);
-        w = addAnimator(L, "TF Enter", TF.selectorExpr("enter"), [
-            ["ADBE Text Opacity", 0],
-            ["ADBE Text Position 3D", [0, 0, 0], '[0,effect("TF In Rise")(1),0]'],
-            ["ADBE Text Scale 3D", [100, 100, 100], 'var s=effect("TF In Scale")(1);[s,s,s]'],
-            ["ADBE Text Blur", [0, 0], '[effect("TF In Blur X")(1),effect("TF In Blur Y")(1)]']
-        ]); warn = warn.concat(w);
-        w = addAnimator(L, "TF Exit", TF.selectorExpr("exit"), [
-            ["ADBE Text Opacity", 0],
-            ["ADBE Text Position 3D", [0, 0, 0], '[0,-effect("TF Out Rise")(1),0]'],
-            ["ADBE Text Scale 3D", [100, 100, 100], 'var s=effect("TF Out Scale")(1);[s,s,s]'],
-            ["ADBE Text Blur", [0, 0], '[effect("TF Out Blur X")(1),effect("TF Out Blur Y")(1)]']
-        ]); warn = warn.concat(w);
-        return warn;
-    }
-
-    function removeTF(L) {
-        var an = L.property("ADBE Text Properties").property("ADBE Text Animators"), i, p = parade(L);
-        for (i = an.numProperties; i >= 1; i--) { if (an.property(i).name.indexOf("TF ") === 0) an.property(i).remove(); }
-        for (i = p.numProperties; i >= 1; i--) { if (p.property(i).name.indexOf("TF ") === 0) p.property(i).remove(); }
-    }
-
-    // markup: "{accent} plain" -> {text, mask1, mask2, hasAccent}
+    // ----------------------------------------------------------- text + timing
+    // {accent} markup, "//" = line break. Line breaks are not counted as characters.
     TF.parseMarkup = function (s) {
-        var out = "", words = [], depth = 0, i, ch, cur = "", curAcc = false, accOfWord = [], wcount = 0, m1 = 0, m2 = 0, hasAcc = false, inWord = false, wordAcc = false;
+        var text = "", words = [], depth = 0, i, ch, inW = false, cur = null, nch = 0, letters = 0, lines = 1;
         s = String(s).replace(/\s*\/\/\s*/g, "\r");
         for (i = 0; i < s.length; i++) {
             ch = s.charAt(i);
             if (ch === "{") { depth++; continue; }
             if (ch === "}") { if (depth > 0) depth--; continue; }
-            out += ch;
-            if (ch === " " || ch === "\r" || ch === "\n" || ch === "\t") {
-                if (inWord) { accOfWord.push(wordAcc); inWord = false; }
-            } else {
-                if (!inWord) { inWord = true; wordAcc = false; }
-                if (depth > 0) wordAcc = true;
-            }
+            text += ch;
+            if (ch === "\r" || ch === "\n") { inW = false; lines++; continue; }
+            if (ch === " " || ch === "\t") { inW = false; nch++; continue; }
+            if (!inW) { cur = { acc: false, c0: nch, c1: nch, l0: letters }; words.push(cur); inW = true; }
+            if (depth > 0) cur.acc = true;
+            cur.c1 = nch; nch++; letters++;
         }
-        if (inWord) accOfWord.push(wordAcc);
-        for (i = 0; i < accOfWord.length && i < 32; i++) {
-            if (accOfWord[i]) { hasAcc = true; if (i < 16) m1 += Math.pow(2, i); else m2 += Math.pow(2, i - 16); }
-        }
-        return { text: out, mask1: m1, mask2: m2, hasAccent: hasAcc, words: accOfWord.length };
+        return { text: text, words: words, nch: nch, letters: letters, lines: lines };
     };
-
-    function countUnits(text, unit) {
-        var i, c = 0, w = 0, l = 1, inW = false, ch;
-        for (i = 0; i < text.length; i++) {
-            ch = text.charAt(i);
-            if (ch === "\r" || ch === "\n") { l++; inW = false; continue; }
-            if (ch === " " || ch === "\t") { inW = false; continue; }
-            c++; if (!inW) { w++; inW = true; }
-        }
-        return unit === 1 ? Math.max(1, c) : (unit === 2 ? Math.max(1, w) : (unit === 3 ? l : 1));
+    function unitCount(mk, unit) {
+        return unit === 1 ? Math.max(1, mk.letters) : (unit === 2 ? Math.max(1, mk.words.length) : (unit === 3 ? mk.lines : 1));
+    }
+    function accentFlags(mk, mode) {
+        var i, f = [];
+        for (i = 0; i < mk.words.length; i++) f.push(mode === "all" ? true : (mode === "none" ? false : mk.words[i].acc));
+        return f;
     }
 
-    function makeTextLayer(comp, text, o) {
-        var L = comp.layers.addText(text), tp = L.property("ADBE Text Properties").property("ADBE Text Document"), td = tp.value, r, anc;
+    // all times relative to the layer in point
+    TF.timing = function (S, U) {
+        var st = S.unit !== 4 && U > 1 && S.stagger > 0.001;
+        var es = S.unit !== 4 && U > 1 && S.exitStagger > 0.001;
+        var enterD = st ? (U + 1) * S.stagger : Math.max(0.02, S.ramp);
+        var exitD = es ? (U + 1) * S.exitStagger : Math.max(0.02, S.exitDur);
+        var life = enterD + Math.max(0, S.hold) + exitD;
+        var inD = Math.min(S.layerIn, life * 0.4), outD = Math.min(S.layerOut, life * 0.4);
+        return { st: st, es: es, enterD: enterD, exitD: exitD, life: life, inD: inD, outD: outD, tA: inD, tB: life - outD };
+    };
+    function dirVec(dir, mag) {
+        return dir === 2 ? [0, -mag] : (dir === 3 ? [0, mag] : (dir === 4 ? [-mag, 0] : (dir === 5 ? [mag, 0] : [0, 0])));
+    }
+
+    // curve data for the preview: same numbers the keyframes use
+    function ease3(x) { x = clamp(x, 0, 1); return 1 - Math.pow(1 - x, 3); }
+    TF.curve = function (S, U, rows) {
+        var T = TF.timing(S, U), out = { T: T, units: [], scale: [], y: [] }, i, N = 60, t, s, y, x, R = Math.max(1, Math.min(rows || 10, U)), dv = dirVec(S.dir, S.drift), uI, in0, in1, ex0, ex1;
+        for (i = 0; i < R; i++) {
+            uI = R === U ? i : Math.floor(i * U / R);
+            in0 = T.st ? uI * S.stagger : 0; in1 = T.st ? in0 + Math.max(S.ramp, S.stagger) : T.enterD;
+            ex0 = T.life - T.exitD + (T.es ? uI * S.exitStagger : 0); ex1 = Math.min(T.life, ex0 + S.exitDur);
+            out.units.push({ in0: in0, in1: Math.min(in1, T.enterD), ex0: ex0, ex1: ex1 });
+        }
+        for (i = 0; i <= N; i++) {
+            t = T.life * i / N;
+            if (t < T.tA) { x = ease3(t / Math.max(0.001, T.tA)); s = S.startScale + (100 - S.startScale) * x; y = 0; }
+            else if (t <= T.tB) { x = (t - T.tA) / Math.max(0.001, T.tB - T.tA); s = 100 + (S.endScale - 100) * x; y = x; }
+            else { x = (t - T.tB) / Math.max(0.001, T.outD); s = S.endScale + (S.exitScale - S.endScale) * x * x; y = 1 + 0.12 * x; }
+            out.scale.push(s); out.y.push(y * (dv[1] !== 0 ? dv[1] : dv[0]));
+        }
+        return out;
+    };
+
+    // ------------------------------------------------------------ builder pieces
+    function ease(prop, idx, inInf, outInf) {
+        var d = 1, a = [], b = [], i, v, spatial = false;
+        try {
+            try { v = prop.value; d = (v && v.length) ? v.length : 1; } catch (e0) { d = 1; }
+            try { spatial = (prop.propertyValueType === PropertyValueType.TwoD_SPATIAL || prop.propertyValueType === PropertyValueType.ThreeD_SPATIAL); } catch (e1) { }
+            if (spatial) d = 1;
+            for (i = 0; i < d; i++) { a.push(new KeyframeEase(0, inInf)); b.push(new KeyframeEase(0, outInf)); }
+            prop.setTemporalEaseAtKey(idx, a, b);
+        } catch (e) { }
+    }
+    function key(prop, t, v, inInf, outInf) {
+        prop.setValueAtTime(t, v);
+        if (inInf) { try { ease(prop, prop.nearestKeyIndex(t), inInf, outInf || 33); } catch (e) { } }
+    }
+    function clearKeys(prop) { var g = 0; try { while (prop.numKeys > 0 && g++ < 500) prop.removeKey(1); } catch (e) { } }
+    function trySet(warn, label, fn) { try { fn(); } catch (e) { warn.push(label + ": " + e.toString()); } }
+    function short(m) { return m.replace("ADBE Text ", ""); }
+
+    function newAnimator(L, name) {
+        var A = L.property("ADBE Text Properties").property("ADBE Text Animators").addProperty("ADBE Text Animator");
+        A.name = name;
+        return A;
+    }
+    function animProps(A, list, warn) {
+        var pg = A.property("ADBE Text Animator Properties"), i, p;
+        for (i = 0; i < list.length; i++) {
+            try {
+                p = pg.addProperty(list[i][0]);
+                try { p.setValue(list[i][1]); } catch (e1) { if (list[i][1].length === 3) p.setValue([list[i][1][0], list[i][1][1], list[i][1][2], 1]); else throw e1; }
+            } catch (e) { warn.push(short(list[i][0]) + ": " + e.toString()); }
+        }
+    }
+    function selOf(A, idx) {
+        var sels = A.property("ADBE Text Selectors");
+        if (idx === 1 && sels.numProperties >= 1) return sels.property(1);
+        return sels.addProperty("ADBE Text Selector");
+    }
+    function advProp(sel, mn) { return sel.property("ADBE Text Range Advanced").property(mn); }
+    function adv(sel, mn, v, warn) {
+        try { advProp(sel, mn).setValue(v); } catch (e) { warn.push("selector " + short(mn) + ": " + e.toString()); }
+    }
+    function basedOn(unit) { return unit === 1 ? 2 : (unit === 2 ? 3 : (unit === 3 ? 4 : 1)); }
+
+    // units flow in/out one after another: keyframes on the Range Selector Offset
+    function offsetKeys(sel, t0, D, U, forward, entering) {
+        var off = sel.property("ADBE Text Percent Offset"), span = 100 * (U + 1) / U, sg = forward ? 1 : -1;
+        if (entering) { key(off, t0, 0); key(off, t0 + D, sg * span); }
+        else { key(off, t0, -sg * span); key(off, t0 + D, 0); }
+    }
+    // everything at once: keyframes on the selector's Max Amount
+    function amountKeys(sel, t0, D, entering) {
+        var m = advProp(sel, "ADBE Text Selector Max Amount");
+        if (entering) { key(m, t0, 100); key(m, t0 + D, 0, 70, 33); }
+        else { key(m, t0, 0); key(m, t0 + D, 100, 70, 33); }
+    }
+
+    function addDarkWord(A, first, mk, w, W, S, t0, T, warn) {
+        var sel = selOf(A, first ? 1 : 2), ws, ts, m;
+        trySet(warn, "dark range", function () {
+            sel.property("ADBE Text Percent Start").setValue(100 * w / W);
+            sel.property("ADBE Text Percent End").setValue(100 * (w + 1) / W);
+        });
+        adv(sel, "ADBE Text Range Type2", 3, warn);
+        adv(sel, "ADBE Text Selector Smoothness", 0, warn);
+        if (S.swNow) {
+            ws = S.unit === 1 ? mk.words[w].l0 : (S.unit === 2 ? w : 0);
+            ts = t0 + (T.st ? ws * S.stagger : 0) + S.swDelay;
+            trySet(warn, "dark keys", function () {
+                m = advProp(sel, "ADBE Text Selector Max Amount");
+                key(m, t0, 0); key(m, ts, 0); key(m, ts + S.swDur, 100, 60, 33);
+            });
+        }
+    }
+
+    function addAnimators(L, S, mk, t0, T, U, accMode, colors, kH) {
+        var warn = [], A, sel, i, W = Math.max(1, mk.words.length), flags = accentFlags(mk, accMode), bo = basedOn(S.unit);
+        var fwd = S.order !== 2, rnd = S.order === 3, aMin = -1, aMax = -1, anyDark = false, first = true, w, tx;
+        // gradient: accent A -> B across the accent span (selector Shape = Ramp Up)
+        for (i = 0; i < mk.words.length; i++) if (flags[i]) { if (aMin < 0) aMin = mk.words[i].c0; aMax = mk.words[i].c1; }
+        if (S.gradient && aMin >= 0 && aMax > aMin) {
+            A = newAnimator(L, "TF Gradient");
+            animProps(A, [["ADBE Text Fill Color", colors.b.slice(0, 3)]], warn);
+            sel = selOf(A, 1);
+            trySet(warn, "gradient range", function () {
+                sel.property("ADBE Text Percent Start").setValue(100 * aMin / Math.max(1, mk.nch));
+                sel.property("ADBE Text Percent End").setValue(100 * (aMax + 1) / Math.max(1, mk.nch));
+            });
+            adv(sel, "ADBE Text Range Type2", 1, warn);
+            adv(sel, "ADBE Text Range Shape", 2, warn);
+        }
+        // colour switch: every non-accent word turns dark
+        for (i = 0; i < mk.words.length; i++) if (!flags[i]) anyDark = true;
+        if (anyDark) {
+            A = newAnimator(L, "TF Dark");
+            animProps(A, [["ADBE Text Fill Color", colors.dark.slice(0, 3)]], warn);
+            for (w = 0; w < mk.words.length; w++) { if (flags[w]) continue; addDarkWord(A, first, mk, w, W, S, t0, T, warn); first = false; }
+        }
+        // enter
+        A = newAnimator(L, "TF Enter");
+        animProps(A, [["ADBE Text Opacity", 0], ["ADBE Text Position 3D", [0, S.inRise * kH, 0]],
+            ["ADBE Text Scale 3D", [S.inScale, S.inScale, S.inScale]], ["ADBE Text Blur", [S.inBlurX * kH, S.inBlurY * kH]]], warn);
+        sel = selOf(A, 1);
+        adv(sel, "ADBE Text Range Type2", bo, warn);
+        if (T.st) {
+            adv(sel, "ADBE Text Selector Smoothness", clamp(100 * S.ramp / S.stagger / 2, 25, 100), warn);
+            if (rnd) { adv(sel, "ADBE Text Randomize Order", 1, warn); adv(sel, "ADBE Text Random Seed", 1, warn); }
+            trySet(warn, "enter keys", function () { offsetKeys(sel, t0, T.enterD, U, fwd, true); });
+        } else {
+            trySet(warn, "enter keys", function () { amountKeys(sel, t0, T.enterD, true); });
+        }
+        // exit
+        A = newAnimator(L, "TF Exit");
+        animProps(A, [["ADBE Text Opacity", 0], ["ADBE Text Position 3D", [0, -S.outRise * kH, 0]],
+            ["ADBE Text Scale 3D", [S.outScale, S.outScale, S.outScale]], ["ADBE Text Blur", [S.outBlurX * kH, S.outBlurY * kH]]], warn);
+        sel = selOf(A, 1);
+        adv(sel, "ADBE Text Range Type2", bo, warn);
+        tx = t0 + T.life - T.exitD;
+        if (T.es) {
+            adv(sel, "ADBE Text Selector Smoothness", 100, warn);
+            if (rnd) { adv(sel, "ADBE Text Randomize Order", 1, warn); adv(sel, "ADBE Text Random Seed", 2, warn); }
+            trySet(warn, "exit keys", function () { offsetKeys(sel, tx, T.exitD, U, fwd, false); });
+        } else {
+            trySet(warn, "exit keys", function () { amountKeys(sel, tx, T.exitD, false); });
+        }
+        return warn;
+    }
+
+    function cleanLayer(L) {
+        var an = L.property("ADBE Text Properties").property("ADBE Text Animators"), i, tr = L.property("ADBE Transform Group"), names = ["ADBE Scale", "ADBE Position", "ADBE Rotate X"], p;
+        for (i = an.numProperties; i >= 1; i--) { if (an.property(i).name.indexOf("TF ") === 0) an.property(i).remove(); }
+        for (i = 0; i < names.length; i++) { try { p = tr.property(names[i]); if (p) clearKeys(p); } catch (e) { } }
+    }
+
+    function ensureCamera(comp) {
+        var i, L, cam, zoom = comp.width * 50 / 36;
+        for (i = 1; i <= comp.numLayers; i++) { L = comp.layer(i); if (L instanceof CameraLayer) return { cam: L, zoom: zoom }; }
+        cam = comp.layers.addCamera("TF Camera", [comp.width / 2, comp.height / 2]);
+        try { cam.property("ADBE Camera Options Group").property("ADBE Camera Zoom").setValue(zoom); } catch (e) { }
+        try { cam.property("ADBE Transform Group").property("ADBE Position").setValue([comp.width / 2, comp.height / 2, -zoom]); } catch (e2) { }
+        return { cam: cam, zoom: zoom };
+    }
+
+    // layer-level throw: scale / position / tilt keyframes
+    function motion(comp, L, S, t0, T, kH, depth) {
+        var tr = L.property("ADBE Transform Group"), pos = tr.property("ADBE Position"), sc = tr.property("ADBE Scale");
+        var tA = t0 + T.tA, tB = t0 + T.tB, tC = t0 + T.life, z0 = 0, zm = 0, base = pos.value, cx = base[0], cy = base[1], xr;
+        var moves = (S.startScale !== 100 || S.endScale !== 100 || S.exitScale !== 100);
+        var dv = dirVec(S.dir, S.drift * kH), tilt = S.tilt > 0, drifts = (dv[0] !== 0 || dv[1] !== 0);
+        if (depth || tilt) { L.threeDLayer = true; zm = ensureCamera(comp).zoom; z0 = base.length > 2 ? base[2] : 0; }
+        var is3 = L.threeDLayer;
+        function sv(s) { return is3 ? [s, s, s] : [s, s]; }
+        function pv(f, s) {
+            var p = [cx + dv[0] * f, cy + dv[1] * f];
+            if (is3) p.push(depth ? z0 + zm * (100 / s - 1) : z0);
+            return p;
+        }
+        if (moves && !depth) {
+            key(sc, t0, sv(S.startScale)); key(sc, tA, sv(100), 80, 33); key(sc, tB, sv(S.endScale), 25, 60); key(sc, tC, sv(S.exitScale), 70, 33);
+        }
+        if (drifts || (moves && depth)) {
+            key(pos, t0, pv(0, S.startScale)); key(pos, tA, pv(0, 100), 80, 33);
+            key(pos, tB, pv(1, S.endScale), 25, 60); key(pos, tC, pv(1.12, S.exitScale), 70, 33);
+        }
+        if (tilt) {
+            xr = tr.property("ADBE Rotate X");
+            key(xr, t0, 0); key(xr, tA, 0); key(xr, tB, S.tilt, 25, 60); key(xr, tC, S.tilt * 1.12, 70, 33);
+        }
+    }
+
+    function makeTextLayer(comp, text, o, size) {
+        var L = comp.layers.addText(text), tp = L.property("ADBE Text Properties").property("ADBE Text Document"), td = tp.value, r;
         td.resetCharStyle();
-        td.applyFill = true;
-        td.fillColor = [0.12, 0.37, 0.84];
+        td.applyFill = true; td.fillColor = [o.colors.a[0], o.colors.a[1], o.colors.a[2]];
         td.applyStroke = false;
         try { td.font = o.font; } catch (e) { }
-        td.fontSize = o.size;
+        td.fontSize = size;
         td.justification = ParagraphJustification.CENTER_JUSTIFY;
         try { td.tracking = o.tracking; } catch (e2) { }
         td.text = text;
         tp.setValue(td);
         r = L.sourceRectAtTime(0, false);
-        anc = [r.left + r.width / 2, r.top + r.height / 2];
-        L.property("ADBE Transform Group").property("ADBE Anchor Point").setValue(anc);
-        L.property("ADBE Transform Group").property("ADBE Position").setValue([comp.width / 2, comp.height / 2 + (o.yOffset || 0)]);
+        L.property("ADBE Transform Group").property("ADBE Anchor Point").setValue([r.left + r.width / 2, r.top + r.height / 2]);
+        L.property("ADBE Transform Group").property("ADBE Position").setValue([comp.width / 2, comp.height / 2]);
         return L;
     }
 
-    function ensureCamera(comp) {
-        var i, L, cam, zoom;
-        for (i = 1; i <= comp.numLayers; i++) { L = comp.layer(i); if (L instanceof CameraLayer) return L; }
-        zoom = comp.width * 50 / 36;
-        cam = comp.layers.addCamera("TF Camera", [comp.width / 2, comp.height / 2]);
-        try { cam.property("ADBE Camera Options Group").property("ADBE Camera Zoom").setValue(zoom); } catch (e) { }
-        try { cam.property("ADBE Transform Group").property("ADBE Position").setValue([comp.width / 2, comp.height / 2, -zoom]); } catch (e2) { }
-        return cam;
-    }
-
-    // apply a preset's control values (+ panel overrides) to one text layer
-    function applyPresetValues(L, preset, o, markup, accentMode) {
-        var k, v, kh = o.kScale || 1, mask1 = 0, mask2 = 0, mode = accentMode || preset.accent;
-        ensureControls(L);
-        for (k in preset.ctl) {
-            v = preset.ctl[k];
-            if (k.indexOf("Blur") > 0 || k === "TF In Rise" || k === "TF Out Rise" || k === "TF Drift X" || k === "TF Drift Y") v = v * kh;
-            setCtl(L, k, v);
-        }
-        if (o.ctl) { for (k in o.ctl) { if (o.ctl[k] !== null && o.ctl[k] !== undefined) setCtl(L, k, o.ctl[k]); } }
-        setCtl(L, "TF Accent A", o.accentA); setCtl(L, "TF Accent B", o.accentB); setCtl(L, "TF Dark", o.dark);
-        if (mode === "all") { mask1 = 65535; mask2 = 65535; }
-        else if (mode === "marked" && markup) { mask1 = markup.mask1; mask2 = markup.mask2; }
-        setCtl(L, "TF Accent Mask 1", mask1); setCtl(L, "TF Accent Mask 2", mask2);
-        setCtl(L, "TF 3D Depth", o.depth ? 1 : 0);
-        if (preset.accent === "none" && mode !== "marked" && mode !== "all") { setCtl(L, "TF Accent Mask 1", 0); setCtl(L, "TF Accent Mask 2", 0); }
-    }
-
-    function layerLife(preset, o, U) {
-        var c = preset.ctl, d = o.ctl || {};
-        function g(name, dv) { return (d[name] !== null && d[name] !== undefined) ? d[name] : (c[name] !== undefined ? c[name] : dv); }
-        var stag = g("TF Stagger", 0.13), ramp = g("TF Ramp", 0.28), ex = g("TF Exit Dur", 0.17), exs = g("TF Exit Stagger", 0);
-        var enterTotal = (U - 1) * stag + ramp, exitTotal = ex + (U - 1) * exs;
-        var hold = (o.hold !== null && o.hold !== undefined) ? o.hold : preset.hold;
-        return { enter: enterTotal, exit: exitTotal, hold: hold, life: enterTotal + hold + exitTotal };
-    }
-
-    // ---- public: build one phrase layer
-    TF.buildPhrase = function (comp, rawText, preset, o, start) {
-        var mk = TF.parseMarkup(rawText), text = mk.text, L, U, life, warn, unit, t;
-        if (o.glyph) { text += " " + o.glyph; mk = TF.parseMarkup(rawText + " {" + o.glyph + "}"); text = mk.text; }
-        L = makeTextLayer(comp, text, o);
-        ensureControls(L);
-        applyPresetValues(L, preset, o, mk, o.accentMode);
-        unit = Math.round(getCtl(L, "TF Unit"));
-        U = countUnits(text, unit);
-        life = layerLife(preset, o, U);
-        L.startTime = start;
-        L.inPoint = start;
-        L.outPoint = start + life.life;
-        warn = addAnimators(L, o.kScale || 1);
-        L.property("ADBE Transform Group").property("ADBE Scale").expression = TF.scaleExpr;
-        L.property("ADBE Transform Group").property("ADBE Position").expression = TF.positionExpr;
-        if (o.depth) L.threeDLayer = true;
-        L.name = (rawText.replace(/[{}]/g, "").replace(/\s*\/\/\s*/g, " ")).substr(0, 40);
-        return { layer: L, life: life, warnings: warn };
+    TF.buildPhrase = function (comp, raw, S, o, start) {
+        var mk = TF.parseMarkup(raw), kH = comp.height / 1080, accMode = o.accentMode || S.accent;
+        var U = unitCount(mk, S.unit), T = TF.timing(S, U), L, warn;
+        L = makeTextLayer(comp, mk.text, o, (o.size || 90) * S.size);
+        L.startTime = 0;
+        L.inPoint = start; L.outPoint = start + T.life;
+        warn = addAnimators(L, S, mk, start, T, U, accMode, o.colors, kH);
+        trySet(warn, "motion", function () { motion(comp, L, S, start, T, kH, o.depth); });
+        L.name = raw.replace(/[{}]/g, "").replace(/\s*\/\/\s*/g, " ").substr(0, 40);
+        return { layer: L, T: T, warnings: warn };
     };
 
-    // ---- public: build the whole sequence from lines
-    TF.buildSequence = function (comp, lines, basePreset, o) {
-        var i, line, key, pr, cursor, res, out = [], warns = [], list = allPresets(), m, nonEmpty = [];
-        o.kScale = comp.height / 1080;
-        o.size = (o.size || 90) * basePreset.size;
+    TF.buildSequence = function (comp, lines, S0, o) {
+        var i, line, m, S, p2, cursor, res, layers = [], warns = [], list = allPresets(), clean = [], endT, bg;
+        for (i = 0; i < lines.length; i++) if (String(lines[i]).replace(/\s/g, "") !== "") clean.push(lines[i]);
         cursor = (o.start !== undefined && o.start !== null) ? o.start : comp.time;
-        if (o.depth) ensureCamera(comp);
         if (o.background) {
-            var bg = comp.layers.addSolid([o.bg[0], o.bg[1], o.bg[2]], "TF Background", comp.width, comp.height, comp.pixelAspect);
+            bg = comp.layers.addSolid([o.colors.bg[0], o.colors.bg[1], o.colors.bg[2]], "TF Background", comp.width, comp.height, comp.pixelAspect);
             bg.moveToEnd();
-            o.bgLayer = bg;
         }
-        for (i = 0; i < lines.length; i++) { if (String(lines[i]).replace(/\s/g, "") !== "") nonEmpty.push(lines[i]); }
-        for (i = 0; i < nonEmpty.length; i++) {
-            line = nonEmpty[i]; pr = basePreset;
+        for (i = 0; i < clean.length; i++) {
+            line = clean[i]; S = S0;
             m = line.match(/^\s*@(\S+)\s+([\s\S]*)$/);
-            if (m) { var p2 = findPreset(list, m[1]); if (p2) { pr = p2; line = m[2]; } }
-            var oo = {}, k; for (k in o) oo[k] = o[k];
-            oo.size = (o.size / basePreset.size) * pr.size;
-            res = TF.buildPhrase(comp, line, pr, oo, cursor);
-            out.push(res.layer);
-            warns = warns.concat(res.warnings);
-            cursor += res.life.life - num(o.overlap, 0);
+            if (m) { p2 = findPreset(list, m[1]); if (p2) { S = TF.fromBase(p2, o.tweak); line = m[2]; } }
+            res = TF.buildPhrase(comp, line, S, o, cursor);
+            layers.push(res.layer); warns = warns.concat(res.warnings);
+            cursor += res.T.life - num(o.overlap, 0);
         }
-        var endT = cursor + num(o.overlap, 0);
+        endT = cursor + num(o.overlap, 0);
         if (o.extend && comp.duration < endT + 0.5) comp.duration = endT + 0.5;
-        if (o.bgLayer) { o.bgLayer.outPoint = comp.duration; }
-        return { layers: out, warnings: warns, end: endT };
+        if (bg) bg.outPoint = comp.duration;
+        return { layers: layers, warnings: warns, end: endT };
     };
 
-    // ---- convert selected text layers
-    TF.convertLayer = function (comp, L, preset, o) {
-        var txt = String(L.property("ADBE Text Properties").property("ADBE Text Document").value.text), U, unit, life, warn, mk;
-        o.kScale = comp.height / 1080;
-        removeTF(L);
-        mk = TF.parseMarkup(txt);
-        applyPresetValues(L, preset, o, mk, o.accentMode);
-        unit = Math.round(getCtl(L, "TF Unit"));
-        U = countUnits(txt, unit);
-        life = layerLife(preset, o, U);
-        if (L.outPoint - L.inPoint < 0.2) { L.outPoint = L.inPoint + life.life; }
-        warn = addAnimators(L, o.kScale);
-        L.property("ADBE Transform Group").property("ADBE Scale").expression = TF.scaleExpr;
-        L.property("ADBE Transform Group").property("ADBE Position").expression = TF.positionExpr;
-        if (o.depth) { L.threeDLayer = true; ensureCamera(comp); }
+    // re-style existing text layers
+    TF.convertLayer = function (comp, L, S, o) {
+        var txt = String(L.property("ADBE Text Properties").property("ADBE Text Document").value.text), mk = TF.parseMarkup(txt), U = unitCount(mk, S.unit), T = TF.timing(S, U), kH = comp.height / 1080, warn, t0 = L.inPoint;
+        cleanLayer(L);
+        if (L.outPoint - L.inPoint < T.life) L.outPoint = L.inPoint + T.life;
+        else T = TF.timing(copy2(S, { hold: L.outPoint - L.inPoint - T.enterD - T.exitD }), U);
+        warn = addAnimators(L, S, mk, t0, T, U, o.accentMode || S.accent, o.colors, kH);
+        trySet(warn, "motion", function () { motion(comp, L, S, t0, T, kH, o.depth); });
         return warn;
     };
 
-    // ---- capture a preset from a layer's current controls
-    TF.capturePreset = function (L, name) {
-        var p = { key: "u", name: name, hold: Math.max(0.2, L.outPoint - L.inPoint), accent: "marked", size: 1, ctl: {}, user: true }, i, c, v;
-        for (i = 0; i < CTRL.length; i++) {
-            c = CTRL[i];
-            if (c[1] !== "s" && c[1] !== "c") continue;
-            if (c[0].indexOf("Accent Mask") > 0) continue;
-            v = getCtl(L, c[0]);
-            if (v !== null) p.ctl[c[0]] = v;
-        }
-        // convert whole life to a hold (life minus entrance and exit)
-        var U = countUnits(String(L.property("ADBE Text Properties").property("ADBE Text Document").value.text), Math.round(p.ctl["TF Unit"] || 2));
-        var enter = (U - 1) * (p.ctl["TF Stagger"] || 0) + (p.ctl["TF Ramp"] || 0), exit = (p.ctl["TF Exit Dur"] || 0) + (U - 1) * (p.ctl["TF Exit Stagger"] || 0);
-        p.hold = Math.max(0.1, (L.outPoint - L.inPoint) - enter - exit);
-        return p;
+    // preset + panel tweaks -> final look
+    TF.fromBase = function (base, tw) {
+        var S = copy(base), t = tw || {}, sp = t.speed || 1, f = (t.throwK === undefined) ? 1 : t.throwK, bk = (t.blurK === undefined) ? 1 : t.blurK;
+        S.stagger = base.stagger / sp; S.ramp = base.ramp / sp; S.exitDur = base.exitDur / sp; S.exitStagger = base.exitStagger / sp;
+        S.swDelay = base.swDelay / sp; S.swDur = base.swDur / sp; S.layerIn = base.layerIn / sp; S.layerOut = base.layerOut / sp;
+        S.startScale = 100 + (base.startScale - 100) * f;
+        S.endScale = Math.max(8, 100 + (base.endScale - 100) * f);
+        S.exitScale = Math.max(5, 100 + (base.exitScale - 100) * f);
+        S.inBlurX = base.inBlurX * bk; S.inBlurY = base.inBlurY * bk; S.outBlurX = base.outBlurX * bk; S.outBlurY = base.outBlurY * bk;
+        if (t.hold !== undefined && t.hold !== null) S.hold = t.hold;
+        if (t.unit) S.unit = t.unit;
+        if (t.dir) S.dir = t.dir;
+        if (t.tilt !== undefined && t.tilt !== null) S.tilt = t.tilt;
+        if (t.accent) S.accent = t.accent;
+        return S;
     };
 
-    // ------------------------------------------------------- self-test / stress
+    // ------------------------------------------------------------- self test
+    function defaultOpts() {
+        return { font: "ArialMT", size: 90, tracking: -20, colors: { a: hexRGB("1F5FD6"), b: hexRGB("38B9D4"), dark: hexRGB("26231F"), bg: hexRGB("EDE7DA") },
+            background: false, depth: false, extend: true, overlap: 0.05, accentMode: null, tweak: {}, start: null };
+    }
     TF.selfTest = function () {
-        var comp = app.project.items.addComp("TF_selftest_tmp", 1920, 1080, 1, 30, 30), rep = [], i, p, o, res, t0, bad, ok = 0, total = 0, L, ts, tv, k, tt;
-        var phrases = ["Ever bought {something}", "then found it", "$500 cheaper a week {later?}", "We've all {been there.}", "Just smart shopping // {made simple.}"];
+        var comp = app.project.items.addComp("TF_selftest_tmp", 1920, 1080, 1, 30, 40), rep = [], p, o, res, t0, ok = 0, i, an, nk, tot = 0, good;
+        var phrases = ["Ever bought {something}", "then found it", "$500 cheaper a week {later?}", "Just smart shopping // {made simple.}"];
         try {
             for (p = 0; p < PRESETS.length; p++) {
                 while (comp.numLayers > 0) comp.layer(1).remove();
-                o = defaultOpts();
-                o.extend = true; o.start = 0; o.depth = (p % 2 === 1);
+                o = defaultOpts(); o.start = 0; o.depth = (p % 2 === 1);
                 t0 = now();
-                res = TF.buildSequence(comp, phrases, PRESETS[p], o);
-                var tb = now() - t0;
-                bad = 0;
-                var msgs = res.warnings.length ? (" warnings: " + res.warnings.join(" | ")) : "";
-                t0 = now();
+                try { res = TF.buildSequence(comp, phrases, TF.fromBase(PRESETS[p], o.tweak), o); }
+                catch (e) { tot++; rep.push("FAIL " + PRESETS[p].name + ": " + e.toString() + (e.line ? " (line " + e.line + ")" : "")); continue; }
+                nk = 0;
                 for (i = 0; i < res.layers.length; i++) {
-                    L = res.layers[i];
-                    var props = [L.property("ADBE Transform Group").property("ADBE Scale"), L.property("ADBE Transform Group").property("ADBE Position")];
-                    var an = L.property("ADBE Text Properties").property("ADBE Text Animators"), a;
-                    for (a = 1; a <= an.numProperties; a++) {
-                        var sel = an.property(a).property("ADBE Text Selectors").property(1);
-                        props.push(sel.property("ADBE Text Expressible Amount"));
-                        var pp = an.property(a).property("ADBE Text Animator Properties");
-                        for (k = 1; k <= pp.numProperties; k++) props.push(pp.property(k));
-                    }
-                    for (tt = 0; tt < 5; tt++) {
-                        ts = L.inPoint + (L.outPoint - L.inPoint) * tt / 4;
-                        for (k = 0; k < props.length; k++) {
-                            try { tv = props[k].valueAtTime(Math.min(ts, L.outPoint - 0.001), false); } catch (e1) { bad++; continue; }
-                            if (props[k].expressionError && props[k].expressionError !== "") { bad++; msgs += " [" + L.name + ": " + props[k].name + " -> " + props[k].expressionError + "]"; }
-                        }
-                    }
+                    an = res.layers[i].property("ADBE Text Properties").property("ADBE Text Animators");
+                    nk += an.numProperties;
                 }
-                total++;
-                if (bad === 0 && res.warnings.length === 0) ok++;
-                rep.push((bad === 0 && res.warnings.length === 0 ? "PASS " : "FAIL ") + PRESETS[p].name + "  build " + tb + " ms, eval " + (now() - t0) + " ms" + (msgs.length > 400 ? msgs.substr(0, 400) + "..." : msgs));
+                tot++;
+                good = res.warnings.length === 0 && nk >= res.layers.length * 2;
+                if (good) ok++;
+                rep.push((good ? "PASS " : "FAIL ") + PRESETS[p].name + "  " + (now() - t0) + " ms, " + res.layers.length + " layers" + (res.warnings.length ? "\n   refused: " + res.warnings.slice(0, 3).join(" | ") : ""));
             }
-        } catch (e) {
-            rep.push("ERROR " + e.toString() + (e.line ? " (line " + e.line + ")" : ""));
-        } finally {
-            comp.remove();
-        }
-        rep.push("");
-        rep.push(ok + " / " + total + " presets passed. Temp comp removed.");
+        } finally { comp.remove(); }
+        rep.push(""); rep.push(ok + " / " + tot + " looks built cleanly. Temporary comp removed.");
         return rep.join("\n");
     };
 
-    // ----------------------------------------------------------------- panel
-    function defaultOpts() {
-        return {
-            font: "ArialMT", size: 90, tracking: -20,
-            dark: hex("26231F"), accentA: hex("1F5FD6"), accentB: hex("38B9D4"), bg: hex("EDE7DA"),
-            background: false, depth: false, extend: true, overlap: 0.05,
-            accentMode: null, glyph: "", hold: null, ctl: {}, start: null
-        };
-    }
-
+    // ---------------------------------------------------------------- panel
     function buildUI(host) {
-        var win = (host instanceof Panel) ? host : new Window("palette", TITLE + " 1.0", undefined, { resizeable: true });
-        win.orientation = "column"; win.alignChildren = ["fill", "top"]; win.margins = 8; win.spacing = 5;
-        var ui = {}, presets = allPresets(), i, names = [];
+        var win = (host instanceof Panel) ? host : new Window("palette", TITLE, undefined, { resizeable: true });
+        win.orientation = "column"; win.alignChildren = ["fill", "top"]; win.margins = 8; win.spacing = 6;
+        var ui = {}, presets = allPresets(), names = [], i, colors = defaultOpts().colors, base = presets[0];
 
-        function row(parent) { var g = parent.add("group"); g.orientation = "row"; g.alignChildren = ["left", "center"]; g.spacing = 4; return g; }
-        function field(parent, label, def, w) {
-            var g = row(parent); var l = g.add("statictext", undefined, label); l.preferredSize.width = 62;
-            var e = g.add("edittext", undefined, def); e.preferredSize.width = w || 54; return e;
-        }
+        function row(parent) { var g = parent.add("group"); g.orientation = "row"; g.alignChildren = ["left", "center"]; g.spacing = 5; return g; }
+        function refresh() { try { ui.cv.notify("onDraw"); ui.cv.hide(); ui.cv.show(); } catch (e) { } }
 
-        win.add("statictext", undefined, "Phrases (one per line)   {accent}   // line break   @key preset");
         ui.text = win.add("edittext", undefined, "Ever bought {something}\nthen found it\n$500 cheaper a week {later?}\nWe've all {been there.}\nJust smart shopping // {made simple.}", { multiline: true, scrollable: true });
-        ui.text.preferredSize = [280, 96];
+        ui.text.preferredSize = [300, 64];
 
-        var pr = row(win); pr.add("statictext", undefined, "Preset");
         for (i = 0; i < presets.length; i++) names.push(presets[i].name);
-        ui.preset = pr.add("dropdownlist", undefined, names); ui.preset.selection = 0; ui.preset.preferredSize.width = 210;
-        ui.saveP = pr.add("button", undefined, "Capture"); ui.saveP.preferredSize.width = 56;
-        ui.keys = win.add("statictext", undefined, "keys: rise throw type wthrow slide logo lines pop");
+        ui.preset = win.add("dropdownlist", undefined, names); ui.preset.selection = 0;
 
-        var g1 = row(win);
-        ui.font = field(g1, "Font", "ArialMT", 84); ui.size = field(g1, "Size", "90", 38);
-        var g2 = row(win);
-        ui.track = field(g2, "Tracking", "-20", 38); ui.hold = field(g2, "Hold s", "", 38);
-        var cp = win.add("panel", undefined, "Colours (hex)"); cp.alignChildren = ["fill", "top"];
-        var c1 = row(cp); ui.dark = field(c1, "Dark", "26231F", 58); ui.bg = field(c1, "Backgr.", "EDE7DA", 58);
-        var c2 = row(cp); ui.accA = field(c2, "Accent A", "1F5FD6", 58); ui.accB = field(c2, "Accent B", "38B9D4", 58);
-
-        var op = win.add("panel", undefined, "Overrides (blank = preset)"); op.alignChildren = ["fill", "top"];
-        var o1 = row(op); ui.stag = field(o1, "Stagger", "", 40); ui.ramp = field(o1, "Ramp", "", 40);
-        var o2 = row(op); ui.exitd = field(o2, "Exit", "", 40); ui.overlap = field(o2, "Overlap", "0.05", 40);
-        var o3 = row(op); ui.blur = field(o3, "In blur", "", 40); ui.rise = field(o3, "In rise", "", 40);
-        var o4 = row(op); ui.s0 = field(o4, "Start %", "", 40); ui.s1 = field(o4, "End %", "", 40);
-        var o5 = row(op); ui.s2 = field(o5, "Exit %", "", 40); ui.glyph = field(o5, "End glyph", "", 40);
+        ui.cv = win.add("customButton", [0, 0, 300, 150]); ui.cv.preferredSize = [300, 150];
 
         var cr = row(win);
-        ui.accent = cr.add("dropdownlist", undefined, ["Accent: preset", "Accent: marked {}", "Accent: all", "Accent: none"]); ui.accent.selection = 0;
-        ui.depth = cr.add("checkbox", undefined, "3D camera depth");
-        var cr2 = row(win);
-        ui.addBg = cr2.add("checkbox", undefined, "Add background"); ui.extend = cr2.add("checkbox", undefined, "Extend comp"); ui.extend.value = true;
+        function swatch(k, label) {
+            var g = cr.add("group"), b = g.add("customButton", [0, 0, 26, 18]);
+            g.orientation = "row"; g.spacing = 3; b.preferredSize = [26, 18];
+            g.add("statictext", undefined, label);
+            b.onDraw = function () {
+                try { var gr = this.graphics; gr.rectPath(0, 0, 26, 18); gr.fillPath(gr.newBrush(gr.BrushType.SOLID_COLOR, colors[k])); } catch (e) { }
+            };
+            b.onClick = function () {
+                var v = $.colorPicker(rgbInt(colors[k]));
+                if (v >= 0) { colors[k] = intRGB(v); try { b.notify("onDraw"); b.hide(); b.show(); } catch (e) { } refresh(); }
+            };
+            return b;
+        }
+        ui.sA = swatch("a", "Accent"); ui.sB = swatch("b", "To"); ui.sD = swatch("dark", "Dark"); ui.sG = swatch("bg", "Bg");
 
+        function slider(label, mn, mx, val, fmt) {
+            var g = row(win), l = g.add("statictext", undefined, label), s, t;
+            l.preferredSize.width = 52;
+            s = g.add("slider", undefined, val, mn, mx); s.preferredSize.width = 190;
+            t = g.add("statictext", undefined, fmt(val)); t.preferredSize.width = 46;
+            s.onChanging = s.onChange = function () { t.text = fmt(this.value); refresh(); };
+            return { s: s, set: function (v) { s.value = v; t.text = fmt(v); } };
+        }
+        ui.speed = slider("Speed", 40, 300, 100, function (v) { return Math.round(v) + "%"; });
+        ui.throwK = slider("Throw", 0, 200, 100, function (v) { return Math.round(v) + "%"; });
+        ui.blurK = slider("Blur", 0, 200, 100, function (v) { return Math.round(v) + "%"; });
+        ui.tilt = slider("Tilt", 0, 75, 0, function (v) { return Math.round(v) + "°"; });
+        ui.hold = slider("Hold", 0, 40, 8, function (v) { return (Math.round(v) / 10) + " s"; });
+
+        var dr = row(win);
+        ui.unit = dr.add("dropdownlist", undefined, ["Letters", "Words", "Lines", "Whole phrase"]);
+        ui.dir = dr.add("dropdownlist", undefined, ["Straight away", "Up & away", "Down & away", "Left", "Right"]);
+        ui.acc = dr.add("dropdownlist", undefined, ["Marked {}", "All accent", "No accent"]);
+        ui.unit.preferredSize.width = 84; ui.dir.preferredSize.width = 98; ui.acc.preferredSize.width = 84;
+        ui.unit.onChange = ui.dir.onChange = ui.acc.onChange = function () { refresh(); };
+
+        var kr = row(win);
+        ui.depth = kr.add("checkbox", undefined, "3D camera depth"); ui.bgc = kr.add("checkbox", undefined, "Background");
+
+        ui.go = win.add("button", undefined, "ANIMATE");
         var br = row(win);
-        ui.build = br.add("button", undefined, "Build sequence");
-        ui.conv = br.add("button", undefined, "Apply to selected");
-        var br2 = row(win);
-        ui.test = br2.add("button", undefined, "Self-test / stress");
+        ui.save = br.add("button", undefined, "Save look"); ui.test = br.add("button", undefined, "Self-test");
+        ui.msg = win.add("statictext", undefined, "Select text layers to restyle them, or just press Animate.", { multiline: true });
+        ui.msg.preferredSize = [300, 32];
 
+        function accentMode() { return ["marked", "all", "none"][ui.acc.selection ? ui.acc.selection.index : 0]; }
+        function tweaks() {
+            return { speed: ui.speed.s.value / 100, throwK: ui.throwK.s.value / 100, blurK: ui.blurK.s.value / 100, tilt: Math.round(ui.tilt.s.value),
+                hold: Math.round(ui.hold.s.value) / 10, unit: (ui.unit.selection ? ui.unit.selection.index : 1) + 1, dir: (ui.dir.selection ? ui.dir.selection.index : 0) + 1,
+                accent: accentMode() };
+        }
         function opts() {
-            var o = defaultOpts(), c = {};
-            o.font = ui.font.text; o.size = num(ui.size.text, 90); o.tracking = num(ui.track.text, -20);
-            o.dark = hex(ui.dark.text, "26231F"); o.accentA = hex(ui.accA.text, "1F5FD6"); o.accentB = hex(ui.accB.text, "38B9D4"); o.bg = hex(ui.bg.text, "EDE7DA");
-            o.hold = ui.hold.text === "" ? null : num(ui.hold.text, null);
-            o.overlap = num(ui.overlap.text, 0.05);
-            o.depth = ui.depth.value; o.background = ui.addBg.value; o.extend = ui.extend.value;
-            o.glyph = ui.glyph.text;
-            var ai = ui.accent.selection.index; o.accentMode = ai === 1 ? "marked" : (ai === 2 ? "all" : (ai === 3 ? "none" : null));
-            if (ui.stag.text !== "") c["TF Stagger"] = num(ui.stag.text, 0);
-            if (ui.ramp.text !== "") c["TF Ramp"] = num(ui.ramp.text, 0.2);
-            if (ui.exitd.text !== "") c["TF Exit Dur"] = num(ui.exitd.text, 0.17);
-            if (ui.blur.text !== "") { c["TF In Blur X"] = num(ui.blur.text, 0); c["TF In Blur Y"] = num(ui.blur.text, 0); }
-            if (ui.rise.text !== "") c["TF In Rise"] = num(ui.rise.text, 0);
-            if (ui.s0.text !== "") c["TF Start Scale"] = num(ui.s0.text, 100);
-            if (ui.s1.text !== "") c["TF End Scale"] = num(ui.s1.text, 86);
-            if (ui.s2.text !== "") c["TF Exit Scale"] = num(ui.s2.text, 80);
-            o.ctl = c;
+            var o = defaultOpts();
+            o.colors = { a: colors.a, b: colors.b, dark: colors.dark, bg: colors.bg };
+            o.depth = ui.depth.value; o.background = ui.bgc.value; o.tweak = tweaks(); o.accentMode = accentMode();
             return o;
         }
-        function curPreset() { return presets[ui.preset.selection.index]; }
-        function refreshPresets(selName) {
-            var j, n2 = [], sel = 0;
-            presets = allPresets();
-            for (j = 0; j < presets.length; j++) { n2.push(presets[j].name); if (presets[j].name === selName) sel = j; }
-            ui.preset.removeAll();
-            for (j = 0; j < n2.length; j++) ui.preset.add("item", n2[j]);
-            ui.preset.selection = sel;
+        function look() { return TF.fromBase(base, tweaks()); }
+        function sample() {
+            var lines = ui.text.text.split(/\r\n|\r|\n/), i;
+            for (i = 0; i < lines.length; i++) if (lines[i].replace(/\s/g, "")) return TF.parseMarkup(lines[i].replace(/^\s*@\S+\s+/, ""));
+            return TF.parseMarkup("Sample text");
         }
+
+        function drawPreview() {
+            var g = ui.cv.graphics, w = ui.cv.size.width, h = ui.cv.size.height, S = look(), mk = sample(), U = unitCount(mk, S.unit), c = TF.curve(S, U, 9), T = c.T;
+            var x0 = 10, x1 = w - 10, topH = 70, rows = c.units.length, rh = Math.max(3, Math.min(10, (topH - 8) / rows - 1)), i, y, u, k;
+            var base0 = topH + 8, ch = h - base0 - 16, smax = 100, smin = 100, ym = 0, dk = colors.dark;
+            function X(t) { return x0 + (x1 - x0) * t / T.life; }
+            function pen(col, wd) { return g.newPen(g.PenType.SOLID_COLOR, col, wd); }
+            function fill(col) { return g.newBrush(g.BrushType.SOLID_COLOR, col); }
+            function rect(a, b, yy, hh, col) { if (b - a < 1) b = a + 1; g.rectPath(a, yy, b - a, hh); g.fillPath(fill(col)); }
+            function Y(s) { return base0 + ch * (1 - (s - smin) / Math.max(1, smax - smin)); }
+            g.rectPath(0, 0, w, h); g.fillPath(fill([0.09, 0.09, 0.1, 1]));
+            for (i = 0; i < rows; i++) {
+                u = c.units[i]; y = 6 + i * (rh + 1);
+                rect(X(0), X(T.life), y + rh / 2 - 0.5, 1, [0.25, 0.25, 0.27, 1]);
+                rect(X(u.in0), X(u.in1), y, rh, colors.a);
+                if (S.swNow) rect(X(u.in1 + S.swDelay), X(u.in1 + S.swDelay + S.swDur), y, rh, [Math.max(dk[0], 0.4), Math.max(dk[1], 0.4), Math.max(dk[2], 0.4), 1]);
+                rect(X(u.ex0), X(u.ex1), y, rh, [0.8, 0.35, 0.3, 1]);
+            }
+            for (k = 0; k < c.scale.length; k++) { smax = Math.max(smax, c.scale[k]); smin = Math.min(smin, c.scale[k]); }
+            g.newPath(); g.moveTo(x0, Y(100)); g.lineTo(x1, Y(100)); g.strokePath(pen([0.3, 0.3, 0.32, 1], 1));
+            g.newPath();
+            for (k = 0; k < c.scale.length; k++) { if (k === 0) g.moveTo(x0, Y(c.scale[k])); else g.lineTo(x0 + (x1 - x0) * k / (c.scale.length - 1), Y(c.scale[k])); }
+            g.strokePath(pen([0.3, 0.7, 1, 1], 2));
+            for (k = 0; k < c.y.length; k++) ym = Math.max(ym, Math.abs(c.y[k]));
+            if (ym > 0) {
+                g.newPath();
+                for (k = 0; k < c.y.length; k++) {
+                    var qx = x0 + (x1 - x0) * k / (c.y.length - 1), qy = base0 + ch * 0.5 + (c.y[k] / ym) * ch * 0.45;
+                    if (k === 0) g.moveTo(qx, qy); else g.lineTo(qx, qy);
+                }
+                g.strokePath(pen([0.95, 0.75, 0.3, 1], 1));
+            }
+            g.drawString("scale " + Math.round(S.startScale) + " > 100 > " + Math.round(S.endScale) + " > " + Math.round(S.exitScale) + "%   " + T.life.toFixed(2) + " s" + (S.tilt > 0 ? "   tilt " + S.tilt + "°" : ""), pen([0.85, 0.85, 0.88, 1], 1), 8, h - 14);
+        }
+        ui.cv.onDraw = function () { try { drawPreview(); } catch (e) { } };
+
+        function loadBase(p) {
+            base = p;
+            ui.unit.selection = p.unit - 1; ui.dir.selection = p.dir - 1;
+            ui.acc.selection = p.accent === "all" ? 1 : (p.accent === "none" ? 2 : 0);
+            ui.speed.set(100); ui.throwK.set(100); ui.blurK.set(100); ui.tilt.set(p.tilt); ui.hold.set(Math.round(p.hold * 10));
+            ui.depth.value = false;
+            refresh();
+        }
+        ui.preset.onChange = function () { if (ui.preset.selection) loadBase(presets[ui.preset.selection.index]); };
+        loadBase(base);
+
         function guard(name, fn) {
             app.beginUndoGroup(name);
-            try { return fn(); }
-            catch (e) { alert(TITLE + ": " + e.toString() + (e.line ? " (line " + e.line + ")" : "")); return null; }
-            finally { app.endUndoGroup(); }
+            try { return fn(); } catch (e) { alert(TITLE + ": " + e.toString() + (e.line ? " (line " + e.line + ")" : "")); return null; } finally { app.endUndoGroup(); }
         }
-        function needComp() { var c = app.project.activeItem; if (!isComp(c)) { alert(TITLE + ": open a composition first."); return null; } return c; }
-
-        ui.build.onClick = function () {
-            var c = needComp(); if (!c) return;
-            var lines = ui.text.text.split(/\r\n|\r|\n/), o = opts(), pr0 = curPreset(), r;
-            r = guard(TITLE + " build", function () { return TF.buildSequence(c, lines, pr0, o); });
-            if (r && r.warnings.length) alert(TITLE + ": built, but some animator properties were refused by this AE version:\n" + r.warnings.join("\n"));
+        ui.go.onClick = function () {
+            var c = app.project.activeItem; if (!isComp(c)) { alert(TITLE + ": open a composition first."); return; }
+            var o = opts(), S = look(), sel = c.selectedLayers, tl = [], j, warns = [], r, n = 0;
+            for (j = 0; j < sel.length; j++) if (isText(sel[j])) tl.push(sel[j]);
+            if (tl.length) {
+                guard(TITLE + " restyle", function () { for (j = 0; j < tl.length; j++) { warns = warns.concat(TF.convertLayer(c, tl[j], S, o)); n++; } });
+                ui.msg.text = "Restyled " + n + " layer(s)." + (warns.length ? " Refused: " + warns.slice(0, 2).join(" | ") : " Real keyframes - press U on a layer to edit.");
+            } else {
+                r = guard(TITLE + " build", function () { return TF.buildSequence(c, ui.text.text.split(/\r\n|\r|\n/), S, o); });
+                if (r) ui.msg.text = "Built " + r.layers.length + " layer(s)." + (r.warnings.length ? " Refused: " + r.warnings.slice(0, 2).join(" | ") : " Real keyframes - press U on a layer to edit.");
+            }
         };
-        ui.conv.onClick = function () {
-            var c = needComp(); if (!c) return;
-            var sel = c.selectedLayers, o = opts(), pr0 = curPreset(), n = 0, w = [], j;
-            if (!sel.length) { alert(TITLE + ": select one or more text layers."); return; }
-            guard(TITLE + " apply", function () {
-                for (j = 0; j < sel.length; j++) if (isText(sel[j])) { w = w.concat(TF.convertLayer(c, sel[j], pr0, o)); n++; }
-            });
-            if (!n) alert(TITLE + ": no text layers in the selection.");
-            else if (w.length) alert(TITLE + ": applied, but some properties were refused:\n" + w.join("\n"));
-        };
-        ui.saveP.onClick = function () {
-            var c = needComp(); if (!c) return;
-            var sel = c.selectedLayers, L = null, j;
-            for (j = 0; j < sel.length; j++) if (isText(sel[j]) && parade(sel[j]).property("TF Unit")) { L = sel[j]; break; }
-            if (!L) { alert(TITLE + ": select a TextFlow text layer to capture its settings as a preset."); return; }
-            var nm = prompt("Name for the new preset:", "My preset");
-            if (!nm) return;
-            var p = TF.capturePreset(L, nm);
-            saveUserPreset(p);
-            refreshPresets(nm);
+        ui.save.onClick = function () {
+            var nm = prompt("Name for this look:", "My look"), j; if (!nm) return;
+            saveUserPreset(look(), nm);
+            presets = allPresets(); ui.preset.removeAll();
+            for (j = 0; j < presets.length; j++) ui.preset.add("item", presets[j].name);
+            ui.preset.selection = presets.length - 1;
         };
         ui.test.onClick = function () {
-            if (!confirm("Run the self-test? It builds temporary comps for every preset and checks every expression for errors.")) return;
-            var rep;
-            app.beginUndoGroup(TITLE + " self-test");
+            if (!confirm("Build every look in a temporary comp and check it?")) return;
+            var rep; app.beginUndoGroup(TITLE + " self-test");
             try { rep = TF.selfTest(); } catch (e) { rep = "Self-test failed: " + e.toString(); }
-            app.endUndoGroup();
-            alert(rep, TITLE + " self-test");
+            app.endUndoGroup(); alert(rep, TITLE + " self-test");
         };
 
         win.layout.layout(true);
@@ -651,7 +596,6 @@
     }
 
     try { if (typeof $ !== "undefined" && $.global) $.global.TextFlow = TF; } catch (e0) { }
-
     if (typeof Panel !== "undefined" && typeof Window !== "undefined") {
         var w = buildUI(thisObj);
         if (w instanceof Window) { w.center(); w.show(); } else { w.layout.layout(true); }
