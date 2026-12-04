@@ -105,8 +105,14 @@ const dk9=r9.layer.property('ADBE Text Properties').property('ADBE Text Animator
 ok(dk9&&dk9.property('ADBE Text Selectors').kids.length===4,'dark animator: 3 dark words + the switching lead word');
 // ---- inX slide
 const Sw=Object.assign({},P('soft'),{inX:70,plan:''});const r8=TF.buildPhrase(comp,"we've all been there.",Sw,o,0);ok(r8.warnings.length===0,'soft no warnings '+r8.warnings);
-const en8=r8.layer.property('ADBE Text Properties').property('ADBE Text Animators').kids.filter(a=>a.name.indexOf('TF Enter')===0)[0];
-ok(en8.property('ADBE Text Animator Properties').kids.filter(k=>k.matchName==='ADBE Text Position 3D')[0].value[0]>0,'inX moves words in sideways');
+const pos8=r8.layer.property('ADBE Text Properties').property('ADBE Text Animators').kids.filter(a=>a.name.indexOf('TF Enter')===0).map(a=>a.property('ADBE Text Animator Properties').kids.find(k=>k.matchName==='ADBE Text Position 3D')).find(Boolean);
+ok(pos8&&pos8.value[0]>0,'inX moves words in sideways');
+// we've all, measured: rises from below, no sideways move, slow cubic settle, faster fade
+{const Sm=TF.compose({look:'soft'});ok(Sm.inX===0&&Sm.inRise>100&&Math.abs(Sm.ramp-0.45)<1e-9&&Sm.fadeIn<Sm.ramp&&Sm.inBlurY>Sm.inBlurX,'soft look = measured lift');
+ const mW=TF.parseMarkup("we've all"),TW=TF.timing(Sm,2,null);
+ const fr=t=>TF.state(Sm,mW,null,TW,t).units[0].dy/Sm.inRise;
+ // measured remaining rise of "we've" (cubic fit, max error 4 px): 0.11 s -> 0.44, 0.21 s -> 0.18, 0.31 s -> 0.07
+ ok(Math.abs(fr(0.11)-0.44)<0.08&&Math.abs(fr(0.21)-0.18)<0.06&&Math.abs(fr(0.31)-0.07)<0.04,'lift follows the measured rise '+[0.11,0.21,0.31].map(fr).map(x=>x.toFixed(2)).join(','));}
 // preview curve follows the new throw
 const cT=TF.curve(St,1,9),mn=Math.min.apply(null,cT.scale);ok(Math.abs(cT.scale[0]-195)<1e-9&&mn<50,'throw preview ends far '+mn.toFixed(1));
 const cL=TF.curve(Sl,22,9,P7);ok(cL.units.length===5&&cL.units[0].in1<=Sl.leadRamp+1e-9&&cL.units[1].in0>=Sl.leadRamp,'lead preview: first word lands before typing');

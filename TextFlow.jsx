@@ -91,7 +91,10 @@
         { key: "tlead", name: "3  $500 cheaper a week later?", arrive: "type", leave: "smear", colour: "marked",
           over: { grow: 1, lead: 1, leadScale: 150, leadBlur: 22, leadRamp: 0.16, wordBlur: 22, plan: "L0.02s0.95 T0.42/0.055 T1.0/0.055 W1.12/0.15 W1.27/0.18", wordX: 60, swDur: 0.08,
                   layerIn: 0.01, hold: 0.4, layerOut: 0.5, endScale: 82, exitScale: 72, exitDur: 0.15 } },
-        { key: "soft", name: "4  we've all", arrive: "soft", leave: "fade", colour: "dark", over: { hold: 1.97, layerIn: 0.01, inX: 25, inRise: 12, ramp: 0.23, endScale: 94, exitScale: 90 } },
+        // measured on "we've all" (frame tracking, cubic fit within 4 px): each word rises ~1.4x the font size from below,
+        // position eases out over ~0.45 s, opacity in ~0.25 s, more vertical than horizontal blur, next word 0.26 s later, no sideways move
+        { key: "soft", name: "4  we've all", arrive: "soft", leave: "fade", colour: "dark",
+          over: { hold: 1.75, layerIn: 0.01, stagger: 0.26, ramp: 0.45, fadeIn: 0.3, inRise: 125, inX: 0, inBlurX: 12, inBlurY: 26, endScale: 94, exitScale: 90 } },
         // slides in from the right and shoves the layer before it (same & group) to the left
         { key: "push", name: "5  been there.", arrive: "slider", leave: "fade", colour: "blue", over: { stagger: 0.07, ramp: 0.13, inX: 170, inBlurX: 40, inBlurY: 0, push: 520, layerIn: 0.01, endScale: 104 } }
     ];
@@ -964,7 +967,7 @@
                 try { if (c.b.value !== on) c.b.value = on; } catch (e) { }
             }
         }
-        chipRows("look", [{ key: "rise", name: "Rise" }, { key: "throw", name: "Throw" }, { key: "tlead", name: "Type" }, { key: "soft", name: "Soft" }, { key: "push", name: "Push" }], 5, "VIDEO LOOKS");
+        chipRows("look", [{ key: "rise", name: "Rise" }, { key: "throw", name: "Throw" }, { key: "tlead", name: "Type" }, { key: "soft", name: "Lift" }, { key: "push", name: "Push" }], 5, "VIDEO LOOKS");
         chipRows("arrive", ARRIVE, 4, "IN");
         chipRows("leave", LEAVE, 4, "OUT");
         chipRows("colour", COLOURS, 4, "COLOUR");
