@@ -1,16 +1,20 @@
 /*
- TextFlow 2.0 - one-click kinetic text for After Effects 2020 (v17.0)+
+ TextFlow 3.0 - one-click kinetic text for After Effects 2020 (v17.0)+
  Install: copy to  Scripts/ScriptUI Panels/TextFlow.jsx  -> Window > TextFlow.jsx
 
- Type phrases (one per line), pick a look, watch the preview, press ANIMATE.
- Everything is made of REAL KEYFRAMES and native text animators (no expressions at all, so no
- expression errors): open the layer in the timeline, press U, and drag any keyframe.
+ 1. Type your text - one line = one text layer.
+ 2. Pick a VIDEO LOOK, or chain your own:  ARRIVE  +  LEAVE  +  COLOUR  (one click each).
+ 3. Watch the live preview (click it to pause, drag the bar to scrub), press ANIMATE.
+ Everything is REAL KEYFRAMES and native text animators - no expressions, nothing to break.
+ Press U on a layer to edit; every animator and selector is labelled.
 
-   {word}    accent colour (stays coloured)        //   line break inside a phrase
-   @key text per-line preset (rise throw floor type wthrow slide logo lines pop)
+   {word}              blue word        //      line break inside a line
+   @soft text          video look for this line        @rise>throw:blue text   arrive > leave : colour
+   &1.04 text          starts together with the previous layer, 1.04 s later, and leaves with it
 
- Select text layers first and Animate re-styles them instead of building new ones.
- Plain ES3 ExtendScript. Panel drawing and keyframes only - light enough for slow machines.
+ Select text layers first and ANIMATE re-styles them instead of building new ones.
+ More + : colours, word-timing text (L throw-in / T typed / W whole word), save your own looks, self-test.
+ Plain ES3 ExtendScript, panel drawing + keyframes only - light enough for slow machines.
 */
 (function (thisObj) {
 
@@ -34,86 +38,114 @@
     // dir 1 straight, 2 up, 3 down, 4 left, 5 right (drift = px at 1080p).  Times in seconds.
     var DEF = {
         unit: 2, order: 1, stagger: 0.13, ramp: 0.28,
-        inBlurX: 18, inBlurY: 18, inRise: 36, inX: 0, inScale: 100,
-        exitDur: 0.17, exitStagger: 0, outBlurX: 20, outBlurY: 8, outRise: 0, outScale: 90,
-        swNow: 1, swDelay: 0.15, swDur: 0.32, gradient: 1, accent: "marked",
-        layerIn: 0.14, layerOut: 0.17, startScale: 100, endScale: 88, exitScale: 82,
-        dir: 1, drift: 0, tilt: 0, hold: 0.35, size: 1, settle: 1, depth: 0,
-        lead: 0, leadScale: 135, leadBlur: 22, leadRamp: 0.13, fadeIn: 0, plan: "", outX: 0
+        inBlurX: 18, inBlurY: 18, inRise: 0, inX: 0, inScale: 100,
+        exitDur: 0.17, exitStagger: 0, outBlurX: 20, outBlurY: 8, outRise: 0, outX: 0, outScale: 100,
+        swNow: 0, swDelay: 0.15, swDur: 0.32, gradient: 1, accent: "marked",
+        layerIn: 0.01, layerOut: 0.17, startScale: 100, endScale: 100, exitScale: 100,
+        dir: 1, drift: 0, tilt: 0, hold: 0.5, size: 1, settle: 0, depth: 0,
+        lead: 0, leadScale: 135, leadBlur: 22, leadRamp: 0.13, fadeIn: 0, wordBlur: 20, plan: "", grow: 0
     };
-    // Looks measured from the reference video (30 fps, frame by frame):
-    //  rise    phrase 1 "Ever bought something": words rise one by one, accent blue then turning dark
-    //  throw   phrase 2 "then found it": arrives big + blurred and sharpens in ~0.13 s, glides away on Z
-    //          (136% > 100% > ~55%) with a slight rise, then snaps away accelerating to ~20% in ~0.12 s
-    //  tlead   phrase 3 "$500 cheaper a week later?": first word throws in blurred, the rest types in
-    //  soft    phrase 4 "we've all been there.": soft grey words fade in from a wide blur, blue ending, slides away
-    var PRESETS = [
-        // 1  "Ever bought something"  1.00-1.80 s: words every 0.115 s, each resolves from blur in ~0.12 s while rising a little;
-        //    blue words turn dark ~0.15 s later, the marked word keeps its blue-to-cyan gradient; the phrase recedes ~14% and smears out
-        { key: "rise", name: "1 Words Rise (blue to dark)", unit: 2, stagger: 0.115, ramp: 0.13, inRise: 18, inBlurX: 14, inBlurY: 14, layerIn: 0.01, hold: 0.28, settle: 0,
-          swNow: 1, swDelay: 0.15, swDur: 0.25, endScale: 86, exitScale: 70, layerOut: 0.3, exitDur: 0.17, outBlurX: 34, outBlurY: 8 },
-        // 2  "then found it"  1.80-2.93 s: whole phrase, full opacity at once but heavily blurred and ~190% big, resolves in 0.15 s,
-        //    glides away on Z (linear) and snaps away accelerating while blur + fade take 0.15 s  (profile fitted frame by frame)
-        { key: "throw", name: "2 Camera Throw (near to far)", unit: 4, ramp: 0.15, fadeIn: 0.04, inBlurX: 30, inBlurY: 22, inRise: 0, outBlurX: 30, outBlurY: 22, outScale: 100,
-          swNow: 0, accent: "all", layerIn: 0.48, layerOut: 0.22, exitDur: 0.15, startScale: 195, endScale: 89, exitScale: 46, dir: 2, drift: 36, hold: 0.83, depth: 1 },
-        { key: "floor", name: "Thrown Away (up the Y axis, tilted)", unit: 4, ramp: 0.15, fadeIn: 0.04, inBlurX: 28, inBlurY: 24, inRise: 0, outBlurX: 28, outBlurY: 24, outScale: 100,
-          swNow: 0, accent: "all", layerIn: 0.48, layerOut: 0.22, exitDur: 0.15, startScale: 190, endScale: 80, exitScale: 36, dir: 2, drift: 70, tilt: 55, hold: 0.9, depth: 1 },
-        // 3  "$500 cheaper a week later?"  2.95-4.97 s, timing per word (see the plan text):
-        //    $500 throws in big + blurred (0.16 s) and turns blue to dark at 0.95 s | "cheaper" typed every 0.055 s from 0.42 s | "a" typed at 1.0 s
-        //    "week" fades in at 1.12 s and "later?" (blue) at 1.27 s | the line slowly recedes, then smears out in 0.15 s
-        { key: "tlead", name: "3 Throw + Type + Words ($500 cheaper...)", unit: 1, stagger: 0.055, ramp: 0.1, lead: 1, leadScale: 150, leadBlur: 22, leadRamp: 0.16,
-          plan: "L0.02s0.95 T0.42/0.055 T1.0/0.055 W1.12/0.15 W1.27/0.18", inBlurX: 10, inBlurY: 10, inRise: 0, settle: 0,
-          swNow: 0, swDur: 0.08, gradient: 0, accent: "marked", exitDur: 0.15, outBlurX: 40, outBlurY: 6, outScale: 100, layerIn: 0.01, layerOut: 0.5, endScale: 82, exitScale: 72, hold: 0.4 },
-        { key: "type", name: "Typewriter (letters)", unit: 1, stagger: 0.07, ramp: 0.12, inBlurX: 8, inBlurY: 8, inRise: 0, outBlurX: 14, outBlurY: 6, outScale: 96,
-          swNow: 0, gradient: 1, exitDur: 0.15, layerIn: 0.01, layerOut: 0.15, endScale: 94, exitScale: 90, hold: 0.9 },
-        // 4  "we've all (icon) been there."  5.03-7.8 s: soft grey words fade in from a wide blur (0.22 s) 0.3 s apart, a pause, then the blue
-        //    "been there." arrives; at the end everything slides down-right and smears away
-        { key: "soft", name: "4 Soft Words (we've all been there)", unit: 2, stagger: 0.3, ramp: 0.22, plan: "W0/0.22 W0.3/0.17 W1.04/0.24 W1.17/0.24", inBlurX: 18, inBlurY: 18, inRise: 0, exitDur: 0.28, outX: 60, outRise: -40, outBlurX: 40, outBlurY: 20, outScale: 100,
-          swNow: 0, gradient: 0, accent: "marked", layerIn: 0.01, layerOut: 0.28, endScale: 94, exitScale: 90, settle: 0, hold: 1.1 },
-        { key: "wthrow", name: "Words Throw (rise + camera throw)", unit: 2, stagger: 0.1, ramp: 0.2, fadeIn: 0.05, inBlurX: 22, inBlurY: 18, inRise: 20, outBlurX: 28, outBlurY: 20, outScale: 100,
-          swNow: 0, accent: "all", layerIn: 0.5, layerOut: 0.22, exitDur: 0.15, startScale: 150, endScale: 86, exitScale: 44, dir: 2, drift: 32, hold: 0.7, depth: 1 },
-        { key: "slide", name: "Big Slide (close-up, streak exit)", unit: 2, stagger: 0.08, ramp: 0.3, inBlurX: 30, inBlurY: 4, inRise: 0, exitDur: 0.2, outBlurX: 60, outBlurY: 0, outScale: 100,
-          swDelay: 0.1, swDur: 0.25, gradient: 0, layerIn: 0.01, layerOut: 0.2, endScale: 100, exitScale: 100, dir: 4, drift: 140, hold: 1.1, size: 2.3 },
-        { key: "logo", name: "Logo Reveal (big letters)", unit: 1, stagger: 0.09, ramp: 0.22, inBlurX: 12, inBlurY: 12, inRise: 0, exitDur: 0.2, outBlurX: 10, outBlurY: 10, outScale: 100,
-          swNow: 0, gradient: 0, accent: "none", layerIn: 0.01, layerOut: 0.2, endScale: 100, exitScale: 100, hold: 1.6, size: 2 },
-        { key: "lines", name: "Line Fade (subtitle lines)", unit: 3, stagger: 0.25, ramp: 0.5, inBlurX: 10, inBlurY: 10, inRise: 30, exitDur: 0.3, exitStagger: 0.1, outBlurX: 8, outBlurY: 8, outScale: 100,
-          swNow: 0, gradient: 0, layerIn: 0.01, layerOut: 0.3, endScale: 100, exitScale: 100, hold: 1.2, size: 0.55 },
-        { key: "pop", name: "Pop (whole phrase)", unit: 4, ramp: 0.25, inBlurX: 12, inBlurY: 12, inRise: 20, inScale: 90, exitDur: 0.2, outBlurX: 10, outBlurY: 10, outScale: 90,
-          swNow: 0, gradient: 0, layerIn: 0.01, layerOut: 0.2, endScale: 100, exitScale: 100, hold: 0.9 }
+    // ------------------------------------------------------------- the building blocks
+    // A look = ARRIVE + LEAVE + COLOUR (+ optional timing tweaks). Pick one of each, or pick a ready-made VIDEO LOOK.
+    // All numbers below were measured frame by frame from the reference video (30 fps).
+    var ARRIVE = [
+        { key: "rise", name: "Rise", p: { unit: 2, stagger: 0.115, ramp: 0.13, inRise: 18, inBlurX: 14, inBlurY: 14 } },
+        { key: "slidel", name: "Slide from left", p: { unit: 2, stagger: 0.07, ramp: 0.2, inX: -120, inBlurX: 34, inBlurY: 0 } },
+        { key: "slider", name: "Slide from right", p: { unit: 2, stagger: 0.07, ramp: 0.2, inX: 120, inBlurX: 34, inBlurY: 0 } },
+        { key: "slideup", name: "Slide up", p: { unit: 2, stagger: 0.07, ramp: 0.22, inRise: 70, inBlurX: 0, inBlurY: 18 } },
+        { key: "type", name: "Type", p: { unit: 1, stagger: 0.055, ramp: 0.1, inBlurX: 6, inBlurY: 6 } },
+        { key: "soft", name: "Soft words", p: { unit: 2, stagger: 0.3, ramp: 0.22, inBlurX: 18, inBlurY: 18 } },
+        { key: "throw", name: "Throw in", p: { unit: 4, ramp: 0.15, fadeIn: 0.04, inBlurX: 30, inBlurY: 22, startScale: 195, layerIn: 0.48, depth: 1 } },
+        { key: "pop", name: "Pop", p: { unit: 4, ramp: 0.25, inScale: 90, inRise: 20, inBlurX: 12, inBlurY: 12 } }
     ];
-    (function () { var i, p, k; for (i = 0; i < PRESETS.length; i++) { p = copy(DEF); for (k in PRESETS[i]) p[k] = PRESETS[i][k]; PRESETS[i] = p; } })();
-
-    TF.presets = function () { return PRESETS; };
-    function loadUserPresets() {
-        var out = [], names = "", arr, i, raw, parts, j, kv, p;
+    var LEAVE = [
+        { key: "fade", name: "Fade", p: { exitDur: 0.2, outBlurX: 8, outBlurY: 8, layerOut: 0.2 } },
+        { key: "smear", name: "Smear", p: { exitDur: 0.15, outBlurX: 40, outBlurY: 6, endScale: 86, exitScale: 72, layerOut: 0.4 } },
+        { key: "throw", name: "Throw away", p: { exitDur: 0.15, outBlurX: 30, outBlurY: 22, endScale: 89, exitScale: 46, layerOut: 0.22, dir: 2, drift: 36, depth: 1 } },
+        { key: "slidel", name: "Slide left", p: { exitDur: 0.2, outX: -140, outBlurX: 50, outBlurY: 0, layerOut: 0.2 } },
+        { key: "slider", name: "Slide right", p: { exitDur: 0.2, outX: 140, outBlurX: 50, outBlurY: 0, layerOut: 0.2 } },
+        { key: "drop", name: "Drop away", p: { exitDur: 0.28, outX: 60, outRise: -40, outBlurX: 40, outBlurY: 20, layerOut: 0.28 } }
+    ];
+    var COLOURS = [
+        { key: "gradient", name: "Gradient", p: { accent: "all", gradient: 1, swNow: 0 } },
+        { key: "blue", name: "Blue", p: { accent: "all", gradient: 0, swNow: 0 } },
+        { key: "bluedark", name: "Blue to dark", p: { accent: "marked", gradient: 1, swNow: 1 } },
+        { key: "marked", name: "Marked blue", p: { accent: "marked", gradient: 0, swNow: 0 } },
+        { key: "dark", name: "Dark", p: { accent: "none", gradient: 0, swNow: 0 } }
+    ];
+    // ready-made looks = the four phrases of the video. ({word} marks a blue word)
+    var LOOKS = [
+        { key: "rise", name: "1  Ever bought something", arrive: "rise", leave: "smear", colour: "bluedark",
+          over: { hold: 0.28, layerIn: 0.01, swDelay: 0.15, swDur: 0.25, endScale: 86, exitScale: 70, exitDur: 0.17, layerOut: 0.3, outBlurX: 34, outBlurY: 8 } },
+        { key: "throw", name: "2  then found it", arrive: "throw", leave: "throw", colour: "gradient", over: { hold: 0.83 } },
+        { key: "tlead", name: "3  $500 cheaper a week later?", arrive: "type", leave: "smear", colour: "marked",
+          over: { grow: 1, lead: 1, leadScale: 150, leadBlur: 22, leadRamp: 0.16, wordBlur: 22, plan: "L0.02s0.95 T0.42/0.055 T1.0/0.055 W1.12/0.15 W1.27/0.18", swDur: 0.08,
+                  layerIn: 0.01, hold: 0.4, layerOut: 0.5, endScale: 82, exitScale: 72, exitDur: 0.15 } },
+        { key: "soft", name: "4  we've all / been there.", arrive: "soft", leave: "drop", colour: "marked", over: { hold: 1.97, layerIn: 0.01, endScale: 94, exitScale: 90 } }
+    ];
+    var USERLOOKS = [];
+    function findKey(list, key) { var i; for (i = 0; i < list.length; i++) if (list[i].key === key) return list[i]; return null; }
+    TF.arrive = ARRIVE; TF.leave = LEAVE; TF.colours = COLOURS; TF.looks = function () { return LOOKS.concat(USERLOOKS); };
+    // selection { arrive, leave, colour, look } -> the full set of numbers
+    TF.compose = function (sel) {
+        var S = copy(DEF), L = null, a, l, c, k, i, lk = TF.looks();
+        for (i = 0; i < lk.length; i++) if (lk[i].key === sel.look) L = lk[i];
+        a = findKey(ARRIVE, L ? L.arrive : sel.arrive) || ARRIVE[0];
+        l = findKey(LEAVE, L ? L.leave : sel.leave) || LEAVE[0];
+        c = findKey(COLOURS, L ? L.colour : sel.colour) || COLOURS[0];
+        for (k in a.p) S[k] = a.p[k];
+        for (k in l.p) S[k] = l.p[k];
+        for (k in c.p) S[k] = c.p[k];
+        if (sel.colourOver && findKey(COLOURS, sel.colourOver)) for (k in findKey(COLOURS, sel.colourOver).p) S[k] = findKey(COLOURS, sel.colourOver).p[k];
+        if (L) for (k in L.over) S[k] = L.over[k];
+        S.settle = S.startScale !== 100 ? 1 : 0;
+        S.key = L ? L.key : (a.key + ">" + l.key + ":" + c.key); S.name = L ? L.name : (a.name + " > " + l.name);
+        return S;
+    };
+    // "@rise>smear:blue" / "@throw" (a video look) -> selection, or null
+    TF.parseChain = function (tok) {
+        var m, a, l, c, lk = TF.looks(), i;
+        for (i = 0; i < lk.length; i++) if (lk[i].key === tok) return { look: tok };
+        m = String(tok).match(/^([a-z]+):([a-z]+)$/);    // @look:colour = a video look with another colour treatment
+        if (m && findKey(COLOURS, m[2])) { for (i = 0; i < lk.length; i++) if (lk[i].key === m[1]) return { look: m[1], colour: m[2] }; }
+        m = String(tok).match(/^([a-z]*)(?:>([a-z]*))?(?::([a-z]*))?$/);
+        if (!m) return null;
+        a = m[1] && findKey(ARRIVE, m[1]) ? m[1] : null; l = m[2] && findKey(LEAVE, m[2]) ? m[2] : null; c = m[3] && findKey(COLOURS, m[3]) ? m[3] : null;
+        if (!a && !l && !c) return null;
+        return { arrive: a, leave: l, colour: c };
+    };
+    TF.presets = function () { var r = [], i, lk = TF.looks(); for (i = 0; i < lk.length; i++) { r.push(TF.compose({ look: lk[i].key })); r[i].key = lk[i].key; r[i].name = lk[i].name; } return r; };
+    function loadUserLooks() {
+        var names = "", arr, i, raw, parts, j, kv, L;
+        USERLOOKS = [];
         try { if (app.settings.haveSetting(SETTINGS, "names")) names = app.settings.getSetting(SETTINGS, "names"); } catch (e) { }
         arr = names ? names.split("|") : [];
         for (i = 0; i < arr.length; i++) {
             if (!arr[i]) continue;
             try {
-                raw = app.settings.getSetting(SETTINGS, "p_" + arr[i]); parts = raw.split(";");
-                p = copy(DEF); p.key = "u" + i; p.name = arr[i]; p.user = true;
+                raw = app.settings.getSetting(SETTINGS, "u_" + arr[i]); parts = raw.split(";");
+                L = { key: String(arr[i]).toLowerCase().replace(/[^a-z]/g, "") || ("u" + i), name: arr[i], arrive: "rise", leave: "fade", colour: "gradient", over: {}, user: true };
                 for (j = 0; j < parts.length; j++) {
                     kv = parts[j].split("="); if (kv.length < 2) continue;
-                    p[kv[0]] = (kv[0] === "accent" || kv[0] === "plan") ? kv.slice(1).join("=") : num(kv[1], DEF[kv[0]]);
+                    if (kv[0] === "arrive" || kv[0] === "leave" || kv[0] === "colour") L[kv[0]] = kv[1];
+                    else L.over[kv[0]] = (kv[0] === "plan") ? kv.slice(1).join("=") : num(kv[1], 0);
                 }
-                out.push(p);
+                USERLOOKS.push(L);
             } catch (e2) { }
         }
-        return out;
     }
-    function saveUserPreset(S, name) {
-        var k, s = [], names = "", arr, i, found = false;
-        for (k in DEF) s.push(k + "=" + S[k]);
-        app.settings.saveSetting(SETTINGS, "p_" + name, s.join(";"));
+    // save the current chain + every number of it as your own look
+    function saveUserLook(name, sel, S) {
+        var k, s = ["arrive=" + (sel.arrive || ""), "leave=" + (sel.leave || ""), "colour=" + (sel.colour || "")], names = "", arr, i, found = false;
+        for (k in DEF) if (k !== "key" && k !== "name" && typeof S[k] !== "undefined") s.push(k + "=" + S[k]);
+        app.settings.saveSetting(SETTINGS, "u_" + name, s.join(";"));
         try { if (app.settings.haveSetting(SETTINGS, "names")) names = app.settings.getSetting(SETTINGS, "names"); } catch (e) { }
         arr = names ? names.split("|") : [];
         for (i = 0; i < arr.length; i++) if (arr[i] === name) found = true;
         if (!found) arr.push(name);
         app.settings.saveSetting(SETTINGS, "names", arr.join("|"));
+        loadUserLooks();
     }
-    function allPresets() { var u = []; try { u = loadUserPresets(); } catch (e) { } return PRESETS.concat(u); }
-    function findPreset(list, key) { var i; for (i = 0; i < list.length; i++) if (list[i].key === key) return list[i]; return null; }
 
     // ----------------------------------------------------------- text + timing
     // {accent} markup, "//" = line break. Line breaks are not counted as characters.
@@ -127,7 +159,7 @@
             text += ch;
             if (ch === "\r" || ch === "\n") { inW = false; lines++; continue; }
             if (ch === " " || ch === "\t") { inW = false; nch++; continue; }
-            if (!inW) { cur = { acc: false, c0: nch, c1: nch, l0: letters }; words.push(cur); inW = true; }
+            if (!inW) { cur = { acc: false, c0: nch, c1: nch, l0: letters, ln: lines - 1 }; words.push(cur); inW = true; }
             if (depth > 0) cur.acc = true;
             cur.c1 = nch; nch++; letters++;
         }
@@ -172,8 +204,24 @@
         }
         return v1;
     }
+    // layer-level scale (%) and drift fraction (0..1 .. 1.12) at time t - the same curve the keyframes make
+    TF.layerAt = function (S, T, t) {
+        var x, s, y, zs, zb, zc, gl, z;
+        if (!T.settle) {
+            if (t <= T.tB) { x = ease3(t / Math.max(0.001, T.tB)); s = S.startScale + (S.endScale - S.startScale) * x; y = (S.startScale - s) / ((S.startScale - S.endScale) || 1); }
+            else { x = (t - T.tB) / Math.max(0.001, T.outD); x = clamp(x, 0, 1); s = S.endScale + (S.exitScale - S.endScale) * x * x; y = (S.startScale - s) / ((S.startScale - S.endScale) || 1); }
+        } else {   // settle: the fitted throw profile, evaluated in z (= 100/scale - 1) like the keyframes
+            zs = 100 / S.startScale - 1; zb = 100 / S.endScale - 1; zc = 100 / S.exitScale - 1;
+            gl = zb / Math.max(0.001, T.tB - T.tA);
+            if (t < T.tA) z = bezAt(0, zs, ((0 - zs) / T.tA) * 7.5, 0.10, T.tA, 0, gl, 0.08, t);
+            else if (t <= T.tB) z = gl * (t - T.tA);
+            else z = bezAt(T.tB, zb, gl, 0.4, T.life, zc, 11.8 * (zc - zb) / Math.max(0.001, T.outD), 0.07, Math.min(t, T.life));
+            s = 100 / (1 + z); y = zb !== 0 ? z / zb : 0;
+        }
+        return { s: s, y: y };
+    };
     TF.curve = function (S, U, rows, P) {
-        var T = TF.timing(S, U, P), out = { T: T, units: [], scale: [], y: [] }, i, N = 90, zs, zb, zc, gl, z, t0, N0, t, s, y, x, R = Math.max(1, Math.min(rows || 10, P ? P.span.length : U)), dv = dirVec(S.dir, S.drift), uI, in0, in1, ex0, ex1;
+        var T = TF.timing(S, U, P), out = { T: T, units: [], scale: [], y: [] }, i, N = 90, t, la, R = Math.max(1, Math.min(rows || 10, P ? P.span.length : U)), dv = dirVec(S.dir, S.drift), uI, in0, in1, ex0, ex1;
         for (i = 0; i < R; i++) {
             uI = P ? i : (R === U ? i : Math.floor(i * U / R));
             if (P) { in0 = P.span[uI].t0; in1 = P.span[uI].t1; }
@@ -182,20 +230,47 @@
             out.units.push({ in0: in0, in1: Math.min(in1, T.enterD), ex0: ex0, ex1: ex1 });
         }
         for (i = 0; i <= N; i++) {
-            t = T.life * i / N;
-            if (!T.settle) {
-                if (t <= T.tB) { x = ease3(t / Math.max(0.001, T.tB)); s = S.startScale + (S.endScale - S.startScale) * x; y = (S.startScale - s) / ((S.startScale - S.endScale) || 1); }
-                else { x = (t - T.tB) / Math.max(0.001, T.outD); s = S.endScale + (S.exitScale - S.endScale) * x * x; y = (S.startScale - s) / ((S.startScale - S.endScale) || 1); }
+            t = T.life * i / N; la = TF.layerAt(S, T, t);
+            out.scale.push(la.s); out.y.push(la.y * (dv[1] !== 0 ? dv[1] : dv[0]));
+        }
+        return out;
+    };
+
+    // Everything the live preview draws at time t: one state per letter (opacity, blur, offset, scale, colour mix)
+    // plus the layer scale / drift. Pure maths on the same numbers the keyframes use - no After Effects calls.
+    function easeOut3(p) { p = clamp(p, 0, 1); return 1 - Math.pow(1 - p, 3); }
+    function easeIn2(p) { p = clamp(p, 0, 1); return p * p; }
+    TF.state = function (S, mk, P, T, t) {
+        var out = { units: [], layer: TF.layerAt(S, T, t) }, U = unitCount(mk, S.unit), ranks = TF.unitRanks(U, S.order, 1), xr = TF.unitRanks(U, S.order, 2);
+        var w, k, li, ev, kind, u, a, ai, ex, b, flags = accentFlags(mk, S.accent), sw, at, mix, ramp, st, pw, en, ens = [], gw, fast = S.fadeIn > 0 && S.fadeIn < S.ramp - 0.01;
+        var evOf = []; // letter index -> enter event {t,d,k}
+        if (P) {
+            for (k = 0; k < P.lead.length; k++) for (li = P.lead[k].a; li <= P.lead[k].b; li++) evOf[li] = P.lead[k];
+            for (k = 0; k < P.evs.length; k++) for (li = P.evs[k].a; li <= P.evs[k].b; li++) evOf[li] = P.evs[k];
+        }
+        for (w = 0; w < mk.words.length; w++) {
+            for (k = 0; k <= mk.words[w].c1 - mk.words[w].c0; k++) {
+                li = mk.words[w].l0 + k;
+                if (P) ev = evOf[li] || { t: 0, d: S.ramp, k: "T" };
+                else {
+                    u = S.unit === 1 ? li : (S.unit === 2 ? w : (S.unit === 3 ? mk.words[w].ln : 0));
+                    ev = { t: T.st ? ranks[u] * S.stagger : 0, d: Math.max(0.02, S.ramp), k: "U" };
+                }
+                ex = { t: T.life - T.exitD + ((!P && T.es) ? xr[S.unit === 1 ? li : (S.unit === 2 ? w : (S.unit === 3 ? mk.words[w].ln : 0))] * S.exitStagger : 0), d: Math.max(0.02, S.exitDur) };
+                ai = easeOut3((t - ev.t) / ev.d);
+                a = (fast && ev.k !== "L") ? easeOut3((t - ev.t) / Math.max(0.02, S.fadeIn)) : ai;
+                b = easeIn2((t - ex.t) / ex.d);
+                var bx = (ev.k === "L" ? S.leadBlur : (ev.k === "W" ? S.wordBlur : S.inBlurX)) * (1 - ai) + S.outBlurX * b;
+                var by = (ev.k === "L" ? S.leadBlur : (ev.k === "W" ? S.wordBlur : S.inBlurY)) * (1 - ai) + S.outBlurY * b;
+                var sc = (100 + ((ev.k === "L" ? S.leadScale : S.inScale) - 100) * (1 - ai)) / 100 * (100 + (S.outScale - 100) * b) / 100;
+                // colour: gradient position and accent -> dark switch
+                sw = P ? P.sw[w] : -1; mix = 0;
+                if (!flags[w] || sw >= 0) {
+                    if (sw >= 0) at = sw; else if (S.swNow) at = (S.unit === 1 ? mk.words[w].l0 * S.stagger : (S.unit === 2 ? w * S.stagger : 0)) + S.swDelay; else at = -1;
+                    mix = at < 0 ? 1 : easeOut3((t - at) / Math.max(0.02, S.swDur));
+                }
+                out.units.push({ ts: ev.t, ed: ev.d, ch: k, w: w, li: li, op: a * (1 - b), bx: bx, by: by, dx: S.inX * (1 - ai) + S.outX * b, dy: S.inRise * (1 - ai) - S.outRise * b, sc: sc, mix: mix, acc: flags[w] });
             }
-            else {   // settle: the fitted throw profile, evaluated in z (= 100/scale - 1) like the keyframes
-                zs = 100 / S.startScale - 1; zb = 100 / S.endScale - 1; zc = 100 / S.exitScale - 1;
-                gl = zb / Math.max(0.001, T.tB - T.tA);
-                if (t < T.tA) z = bezAt(0, zs, ((0 - zs) / T.tA) * 7.5, 0.10, T.tA, 0, gl, 0.08, t);
-                else if (t <= T.tB) z = gl * (t - T.tA);
-                else z = bezAt(T.tB, zb, gl, 0.4, T.life, zc, 11.8 * (zc - zb) / Math.max(0.001, T.outD), 0.07, t);
-                s = 100 / (1 + z); y = zb !== 0 ? z / zb : 0;
-            }
-            out.scale.push(s); out.y.push(y * (dv[1] !== 0 ? dv[1] : dv[0]));
         }
         return out;
     };
@@ -315,11 +390,11 @@
             n = mk.words[i].c1 - mk.words[i].c0 + 1; l0 = mk.words[i].l0;
             sw.push(m && m[4] !== undefined ? parseFloat(m[4]) : -1);
             span.push({ t0: 1e9, t1: 0, mode: mode });
-            if (mode === "L") { d = Math.max(0.02, S.leadRamp); add(lead, { a: l0, b: l0 + n - 1, t: t, d: d }); cursor = t + d + 0.05; }
-            else if (mode === "W") { d = (m && m[3]) ? parseFloat(m[3]) : S.ramp; d = Math.max(0.02, d); add(evs, { a: l0, b: l0 + n - 1, t: t, d: d }); cursor = t + d; }
+            if (mode === "L") { d = Math.max(0.02, S.leadRamp); add(lead, { a: l0, b: l0 + n - 1, t: t, d: d, k: "L" }); cursor = t + d + 0.05; }
+            else if (mode === "W") { d = (m && m[3]) ? parseFloat(m[3]) : S.ramp; d = Math.max(0.02, d); add(evs, { a: l0, b: l0 + n - 1, t: t, d: d, k: "W" }); cursor = t + d; }
             else {
                 per = (m && m[3]) ? parseFloat(m[3]) : S.stagger; per = Math.max(0.005, per);
-                for (k = 0; k < n; k++) add(evs, { a: l0 + k, b: l0 + k, t: t + k * per, d: Math.max(0.02, S.ramp) });
+                for (k = 0; k < n; k++) add(evs, { a: l0 + k, b: l0 + k, t: t + k * per, d: Math.max(0.02, S.ramp), k: "T" });
                 cursor = t + n * per;
             }
         }
@@ -401,14 +476,14 @@
             dropIfBroken(A, warn, true);
         }
         // 4. entrance: blur / slide / scale ease in over the ramp; opacity can snap in much faster (fadeIn)
-        function enterAnimator(name, props, dur) {
-            var A2 = newAnimator(L, name), sl, evs;
+        function enterAnimator(name, props, dur, list, labelPrefix) {
+            var A2 = newAnimator(L, name), sl, evs, e2;
             animProps(A2, props, warn);
             sl = selOf(A2, 1);
-            if (P) {
-                evs = P.evs;
-                if (dur !== S.ramp) { evs = []; for (j = 0; j < P.evs.length; j++) evs.push({ a: P.evs[j].a, b: P.evs[j].b, t: P.evs[j].t, d: Math.min(dur, P.evs[j].d) }); }
-                eventKeys(A2, evs, 2, mk.letters, t0, true, warn, function (ev, k) { return "letters " + (ev.a + 1) + (ev.b > ev.a ? "-" + (ev.b + 1) : ""); });
+            if (list) {
+                evs = list;
+                if (dur !== S.ramp) { evs = []; for (j = 0; j < list.length; j++) evs.push({ a: list[j].a, b: list[j].b, t: list[j].t, d: Math.min(dur, list[j].d) }); }
+                eventKeys(A2, evs, 2, mk.letters, t0, true, warn, function (ev, k) { return labelPrefix + " " + (ev.a + 1) + (ev.b > ev.a ? "-" + (ev.b + 1) : ""); });
             } else if (T.st && T.pu) {
                 eventKeys(A2, unitEvents(U, TF.unitRanks(U, S.order, 1), S.stagger, dur), bo, U, t0, true, warn, function (ev, k) { return unitName(S.unit) + " " + (ev.a + 1); });
             } else if (T.st) {
@@ -423,15 +498,20 @@
             }
             dropIfBroken(A2, warn, true);
         }
-        var rampD = Math.max(0.02, S.ramp), fastOp = S.fadeIn > 0 && S.fadeIn < rampD - 0.01;
-        var moveProps = [["ADBE Text Position 3D", [S.inX * kH, S.inRise * kH, 0]], ["ADBE Text Scale 3D", [S.inScale, S.inScale, S.inScale]],
-            ["ADBE Text Blur", [S.inBlurX * kH, S.inBlurY * kH]]];
-        var moveName = "TF Enter - blur " + Math.round(S.inBlurX) + "/" + Math.round(S.inBlurY) + (S.inRise || S.inX ? ", slide" : "") + (S.inScale !== 100 ? ", scale" : "") + " (" + (P ? "per-word plan" : unitName(S.unit)) + ")";
-        if (fastOp) {
-            enterAnimator("TF Enter - opacity snap (" + S.fadeIn.toFixed(2) + " s)", [["ADBE Text Opacity", 0]], Math.max(0.02, S.fadeIn));
-            enterAnimator(moveName, moveProps, rampD);
-        } else {
-            enterAnimator("TF Enter - fade + " + moveName.replace("TF Enter - ", ""), [["ADBE Text Opacity", 0]].concat(moveProps), rampD);
+        function moveProps(bx, by) {
+            return [["ADBE Text Position 3D", [S.inX * kH, S.inRise * kH, 0]], ["ADBE Text Scale 3D", [S.inScale, S.inScale, S.inScale]], ["ADBE Text Blur", [bx * kH, by * kH]]];
+        }
+        function blurLabel(bx, by) { return "blur " + Math.round(bx) + (by !== bx ? "/" + Math.round(by) : "") + (S.inRise || S.inX ? ", slide" : "") + (S.inScale !== 100 ? ", scale" : ""); }
+        var rampD = Math.max(0.02, S.ramp), fastOp = S.fadeIn > 0 && S.fadeIn < rampD - 0.01, groups = [], typed = [], whole = [], op = [["ADBE Text Opacity", 0]];
+        if (P) {
+            for (j = 0; j < P.evs.length; j++) (P.evs[j].k === "W" ? whole : typed).push(P.evs[j]);
+            if (typed.length) groups.push({ list: typed, name: "typed letters", bx: S.inBlurX, by: S.inBlurY, pre: "letters" });
+            if (whole.length) groups.push({ list: whole, name: "whole words", bx: S.wordBlur, by: S.wordBlur, pre: "word" });
+        } else groups.push({ list: null, name: unitName(S.unit), bx: S.inBlurX, by: S.inBlurY, pre: "" });
+        if (fastOp) enterAnimator("TF Enter - opacity snap (" + S.fadeIn.toFixed(2) + " s)", op, Math.max(0.02, S.fadeIn), P ? P.evs : null, "letters");
+        for (i = 0; i < groups.length; i++) {
+            enterAnimator("TF Enter - " + (fastOp ? "" : "fade + ") + blurLabel(groups[i].bx, groups[i].by) + " (" + groups[i].name + ")",
+                fastOp ? moveProps(groups[i].bx, groups[i].by) : op.concat(moveProps(groups[i].bx, groups[i].by)), rampD, groups[i].list, groups[i].pre);
         }
         // 5. exit: blur + fade (+ slide) out
         A = newAnimator(L, "TF Exit - blur " + Math.round(S.outBlurX) + "/" + Math.round(S.outBlurY) + " + fade (" + S.exitDur.toFixed(2) + " s)");
@@ -573,6 +653,37 @@
         }
     }
 
+    // Typed lines grow from the middle: the part that is visible is kept centred (measured from the real text, no expressions).
+    // Needs a plain 2D layer without drift; keys are linear so the line glides sideways as letters arrive.
+    function growKeys(comp, L, mk, P, t0, o, size, warn) {
+        var evs = P.lead.concat(P.evs), i, j, tmp, doc, td, W = [], last, fullW, pos, base, shift, prev, tk, lastT, need = {}, ordered = [], tail, idx;
+        evs.sort(function (a, b) { return a.t - b.t; });
+        for (i = 0; i < evs.length; i++) need[evs[i].b] = true;
+        function charIdx(li) { var w, k; for (w = 0; w < mk.words.length; w++) { k = li - mk.words[w].l0; if (k >= 0 && k <= mk.words[w].c1 - mk.words[w].c0) return mk.words[w].c0 + k; } return -1; }
+        tmp = makeTextLayer(comp, mk.text, o, size);
+        try {
+            doc = tmp.property("ADBE Text Properties").property("ADBE Text Document"); td = doc.value;
+            fullW = tmp.sourceRectAtTime(0, false).width;
+            for (i = 0; i < evs.length; i++) {
+                idx = charIdx(evs[i].b); if (idx < 0) continue;
+                if (W[evs[i].b] === undefined) { td.text = mk.text.substr(0, idx + 1); doc.setValue(td); W[evs[i].b] = tmp.sourceRectAtTime(0, false).width; }
+            }
+        } finally { try { tmp.remove(); } catch (e) { } }
+        pos = L.property("ADBE Transform Group").property("ADBE Position"); base = pos.value;
+        prev = (fullW - W[evs[0].b]) / 2; lastT = -1;
+        for (i = 0; i < evs.length; i++) {
+            shift = (fullW - Math.max(W[evs[i].b], W[evs[0].b])) / 2;
+            tk = t0 + evs[i].t;
+            if (i === 0) { key(pos, t0, [base[0] + prev, base[1]]); lastT = t0; continue; }
+            if (tk > lastT + 0.012) { key(pos, tk, [base[0] + prev, base[1]]); lastT = tk; }
+            tk = Math.max(lastT + 0.012, t0 + evs[i].t + 0.06);
+            key(pos, tk, [base[0] + shift, base[1]]); lastT = tk; prev = shift;
+        }
+        try {
+            for (i = 1; i <= pos.numKeys; i++) pos.setInterpolationTypeAtKey(i, KeyframeInterpolationType.LINEAR, KeyframeInterpolationType.LINEAR);
+        } catch (e2) { }
+    }
+
     function makeTextLayer(comp, text, o, size) {
         var L = comp.layers.addText(text), tp = L.property("ADBE Text Properties").property("ADBE Text Document"), td = tp.value, r;
         td.resetCharStyle();
@@ -592,12 +703,17 @@
 
     TF.buildPhrase = function (comp, raw, S, o, start) {
         var mk = TF.parseMarkup(raw), kH = comp.height / 1080, accMode = o.accentMode || S.accent;
-        var U = unitCount(mk, S.unit), P = TF.plan(S, mk), T = TF.timing(S, U, P), L, warn;
+        var U = unitCount(mk, S.unit), P = TF.plan(S, mk), T = TF.timing(S, U, P), L, warn, nh;
+        if (o.forceEnd !== undefined && o.forceEnd !== null) {   // layers of one group leave together
+            nh = Math.max(0, o.forceEnd - start - T.enterD - T.exitD);
+            S = copy2(S, { hold: nh }); T = TF.timing(S, U, P);
+        }
         L = makeTextLayer(comp, mk.text, o, (o.size || 90) * S.size);
         L.startTime = 0;
         L.inPoint = start; L.outPoint = start + T.life;
         warn = addAnimators(L, S, mk, start, T, U, accMode, o.colors, kH);
         trySet(warn, "motion", function () { motion(comp, L, S, start, T, kH, !!S.depth); });
+        if (S.grow && P && mk.lines === 1 && !S.depth && !(S.tilt > 0) && !(S.drift > 0 && S.dir !== 1)) trySet(warn, "grow", function () { growKeys(comp, L, mk, P, start, o, (o.size || 90) * S.size, warn); });
         warn = warn.concat(verifyLayer(L, T, start));
         L.name = raw.replace(/[{}]/g, "").replace(/\s*\/\/\s*/g, " ").substr(0, 40);
         return { layer: L, T: T, warnings: warn };
@@ -616,18 +732,42 @@
         return bg;
     };
 
-    TF.buildSequence = function (comp, lines, S0, o) {
-        var i, line, m, S, p2, cursor, res, layers = [], warns = [], list = allPresets(), clean = [], endT, bg;
+    // one line = one text layer.   [&delay] [@look | @arrive>leave:colour] text
+    //   &1.04   starts together with the previous layer (1.04 s after it) and leaves with it
+    //   @soft   a video look      @rise>throw   arrive + leave      @slidel>fade:blue   arrive + leave + colour
+    TF.parseLine = function (line) {
+        var par = false, delay = 0, tok = null, m = String(line).match(/^\s*&([\d.]*)\s*([\s\S]*)$/);
+        if (m) { par = true; delay = m[1] !== "" ? parseFloat(m[1]) : 0; line = m[2]; }
+        m = String(line).match(/^\s*@(\S+)\s+([\s\S]*)$/);
+        if (m) { tok = m[1]; line = m[2]; }
+        return { par: par, delay: delay, tok: tok, text: line };
+    };
+    function mergeSel(sel, ch) {
+        var r = { arrive: sel.arrive, leave: sel.leave, colour: sel.colour, look: sel.look };
+        if (ch.look) return { look: ch.look, colourOver: ch.colour || null };
+        if (ch.arrive) { r.arrive = ch.arrive; r.look = null; }
+        if (ch.leave) { r.leave = ch.leave; r.look = null; }
+        if (ch.colour) { r.colour = ch.colour; r.look = null; }
+        return r;
+    }
+    TF.buildSequence = function (comp, lines, sel, o) {
+        var i, pl, ch, S, S0, cursor, res, layers = [], warns = [], clean = [], endT, bg, start, gStart = 0, gEnd = 0, tw = o.tweak || {}, first = true;
         for (i = 0; i < lines.length; i++) if (String(lines[i]).replace(/\s/g, "") !== "") clean.push(lines[i]);
         cursor = (o.start !== undefined && o.start !== null) ? o.start : comp.time;
         bg = TF.ensureBg(comp, o);
+        S0 = (sel.stagger !== undefined) ? sel : TF.fromBase(TF.compose(sel), tw);
         for (i = 0; i < clean.length; i++) {
-            line = clean[i]; S = S0;
-            m = line.match(/^\s*@(\S+)\s+([\s\S]*)$/);
-            if (m) { p2 = findPreset(list, m[1]); if (p2) { S = TF.fromBase(p2, { speed: o.tweak.speed, throwK: o.tweak.throwK, blurK: o.tweak.blurK }); line = m[2]; } }
-            res = TF.buildPhrase(comp, line, S, o, cursor);
+            pl = TF.parseLine(clean[i]); S = S0;
+            if (pl.tok && sel.stagger === undefined) { ch = TF.parseChain(pl.tok); if (ch) S = TF.fromBase(TF.compose(mergeSel(sel, ch)), copy2(tw, { hold: undefined, plan: undefined })); }
+            if (pl.par && !first) { start = gStart + pl.delay; o.forceEnd = gEnd; }
+            else { start = cursor; o.forceEnd = null; gStart = start; gEnd = start; }
+            res = TF.buildPhrase(comp, pl.text, S, o, start);
+            o.forceEnd = null;
             layers.push(res.layer); warns = warns.concat(res.warnings);
-            cursor += res.T.life - num(o.overlap, 0);
+            if (start + res.T.life > gEnd) gEnd = start + res.T.life;
+            if (!pl.par || first) { gEnd = start + res.T.life; }
+            cursor = gEnd - num(o.overlap, 0);
+            first = false;
         }
         endT = cursor + num(o.overlap, 0);
         if (o.extend && comp.duration < endT + 0.5) comp.duration = endT + 0.5;
@@ -660,7 +800,7 @@
         S.startScale = 100 + (base.startScale - 100) * f;
         S.endScale = Math.max(8, 100 + (base.endScale - 100) * f);
         S.exitScale = Math.max(5, 100 + (base.exitScale - 100) * f);
-        S.inBlurX = base.inBlurX * bk; S.inBlurY = base.inBlurY * bk; S.outBlurX = base.outBlurX * bk; S.outBlurY = base.outBlurY * bk;
+        S.wordBlur = base.wordBlur * bk; S.inBlurX = base.inBlurX * bk; S.inBlurY = base.inBlurY * bk; S.outBlurX = base.outBlurX * bk; S.outBlurY = base.outBlurY * bk;
         if (t.hold !== undefined && t.hold !== null) S.hold = t.hold;
         if (t.plan !== undefined && t.plan !== null) S.plan = scalePlan(t.plan, sp);
         if (t.unit) S.unit = t.unit;
@@ -673,206 +813,289 @@
 
     // ------------------------------------------------------------- self test
     function defaultOpts() {
-        return { font: "ArialMT", size: 90, tracking: -20, colors: { a: hexRGB("1F5FD6"), b: hexRGB("38B9D4"), dark: hexRGB("26231F"), bg: hexRGB("EDE7DA") },
+        return { font: "ArialMT", size: 90, tracking: -20, colors: { a: hexRGB("2563D8"), b: hexRGB("2BA6C0"), dark: hexRGB("26231F"), bg: hexRGB("EDE7DA") },
             background: false, depth: false, extend: true, overlap: 0.05, accentMode: null, tweak: {}, start: null };
     }
     TF.selfTest = function () {
-        var comp = app.project.items.addComp("TF_selftest_tmp", 1920, 1080, 1, 30, 40), rep = [], p, o, res, t0, ok = 0, i, an, nk, tot = 0, good;
-        var phrases = ["Ever bought {something}", "then found it", "$500 cheaper a week {later?}", "Just smart shopping // {made simple.}"];
+        var comp = app.project.items.addComp("TF_selftest_tmp", 1920, 1080, 1, 30, 60), rep = [], c, o, res, t0, ok = 0, i, an, nk, tot = 0, good, combos = [], lk = TF.looks(), a, l, nm;
+        var lines = ["Ever bought {something}", "then found it", "{$500} cheaper a week {later?}", "we've all", "&1.04 {been there.}"];
+        for (i = 0; i < lk.length; i++) combos.push({ name: "look " + lk[i].name, sel: { look: lk[i].key } });
+        for (a = 0; a < ARRIVE.length; a++) { l = a % LEAVE.length; combos.push({ name: ARRIVE[a].name + " > " + LEAVE[l].name + " : " + COLOURS[a % COLOURS.length].name, sel: { arrive: ARRIVE[a].key, leave: LEAVE[l].key, colour: COLOURS[a % COLOURS.length].key } }); }
+        for (l = 0; l < LEAVE.length; l++) combos.push({ name: "Rise > " + LEAVE[l].name, sel: { arrive: "rise", leave: LEAVE[l].key, colour: "gradient" } });
         try {
-            for (p = 0; p < PRESETS.length; p++) {
+            for (c = 0; c < combos.length; c++) {
                 while (comp.numLayers > 0) comp.layer(1).remove();
-                o = defaultOpts(); o.start = 0; o.tweak = { depth: (p % 2 === 1) };
+                o = defaultOpts(); o.start = 0;
                 t0 = now();
-                try { res = TF.buildSequence(comp, phrases, TF.fromBase(PRESETS[p], o.tweak), o); }
-                catch (e) { tot++; rep.push("FAIL " + PRESETS[p].name + ": " + e.toString() + (e.line ? " (line " + e.line + ")" : "")); continue; }
+                try { res = TF.buildSequence(comp, lines, combos[c].sel, o); }
+                catch (e) { tot++; rep.push("FAIL " + combos[c].name + ": " + e.toString() + (e.line ? " (line " + e.line + ")" : "")); continue; }
                 nk = 0;
-                for (i = 0; i < res.layers.length; i++) {
-                    an = res.layers[i].property("ADBE Text Properties").property("ADBE Text Animators");
-                    nk += an.numProperties;
-                }
+                for (i = 0; i < res.layers.length; i++) { an = res.layers[i].property("ADBE Text Properties").property("ADBE Text Animators"); nk += an.numProperties; }
                 tot++;
                 good = res.warnings.length === 0 && nk >= res.layers.length * 2;
                 if (good) ok++;
-                rep.push((good ? "PASS " : "FAIL ") + PRESETS[p].name + "  " + (now() - t0) + " ms, " + res.layers.length + " layers" + (res.warnings.length ? "\n   refused: " + res.warnings.slice(0, 3).join(" | ") : ""));
+                rep.push((good ? "PASS " : "FAIL ") + combos[c].name + "  " + (now() - t0) + " ms" + (res.warnings.length ? "\n   refused: " + res.warnings.slice(0, 3).join(" | ") : ""));
             }
         } finally { comp.remove(); }
         rep.push(""); rep.push(ok + " / " + tot + " looks built cleanly. Temporary comp removed.");
         return rep.join("\n");
     };
 
-    // ---------------------------------------------------------------- panel
+    // gradient position (0..1 along each accent run) per letter, -1 for letters outside accent runs
+    TF.gradPos = function (mk, flags) {
+        var r = [], w, k, c0, c1, run;
+        for (w = 0; w < mk.words.length; w++) {
+            run = flags[w] ? runOf(mk, flags, w) : null;
+            for (k = 0; k <= mk.words[w].c1 - mk.words[w].c0; k++) {
+                if (!run) r.push(-1); else r.push(run.c1 > run.c0 ? (mk.words[w].c0 + k - run.c0) / (run.c1 - run.c0) : 0);
+            }
+        }
+        return r;
+    };
+    function runOf(mk, flags, w) {
+        var a = w, b = w;
+        while (a > 0 && flags[a - 1]) a--;
+        while (b < flags.length - 1 && flags[b + 1]) b++;
+        return { c0: mk.words[a].c0, c1: mk.words[b].c1 };
+    }
+    function mixc(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, 1]; }
+
     function buildUI(host) {
         var win = (host instanceof Panel) ? host : new Window("palette", TITLE, undefined, { resizeable: true });
-        win.orientation = "column"; win.alignChildren = ["fill", "top"]; win.margins = 8; win.spacing = 6;
-        var ui = {}, presets = allPresets(), names = [], i, colors = defaultOpts().colors, base = presets[0];
+        win.orientation = "column"; win.alignChildren = ["fill", "top"]; win.margins = 8; win.spacing = 5;
+        var ui = {}, i, colors = defaultOpts().colors, sel = { look: "rise", arrive: "rise", leave: "smear", colour: "bluedark" };
+        var chips = [], alive = true, T0 = now(), playing = true, tNow = 0, fonts = {}, widthCache = {};
+        loadUserLooks();
 
-        function row(parent) { var g = parent.add("group"); g.orientation = "row"; g.alignChildren = ["left", "center"]; g.spacing = 5; return g; }
-        function refresh() { try { ui.cv.notify("onDraw"); ui.cv.hide(); ui.cv.show(); } catch (e) { } }
+        function row(parent) { var g = parent.add("group"); g.orientation = "row"; g.alignChildren = ["left", "center"]; g.spacing = 4; return g; }
+        function label(txt) { var t = win.add("statictext", undefined, txt); t.graphics.font = ScriptUI.newFont("dialog", "BOLD", 9); return t; }
+        function redraw() { try { ui.cv.notify("onDraw"); ui.cv.hide(); ui.cv.show(); } catch (e) { } }
+        function redrawChips() { var k; for (k = 0; k < chips.length; k++) { try { chips[k].b.notify("onDraw"); chips[k].b.hide(); chips[k].b.show(); } catch (e) { } } }
 
-        ui.text = win.add("edittext", undefined, "@rise Ever bought {something}\n@throw then found it\n@tlead {$500} cheaper a week {later?}\n@soft we've all {been there.}", { multiline: true, scrollable: true });
-        ui.text.preferredSize = [300, 64];
+        // ------------------------------------------------ text
+        ui.text = win.add("edittext", undefined, "@rise Ever bought {something}\n@throw then found it\n@tlead {$500} cheaper a week {later?}\n@soft:dark we've all\n&1.04 @soft:marked {been there.}", { multiline: true, scrollable: true });
+        ui.text.preferredSize = [300, 66];
+        ui.text.helpTip = "One line = one text layer.  {word} = blue word.  // = line break.\n@look or @arrive>leave:colour at the start of a line picks a different look for that line.\n&1.04 at the start = starts with the previous layer, 1.04 s later, and leaves with it.";
 
-        for (i = 0; i < presets.length; i++) names.push(presets[i].name);
-        ui.preset = win.add("dropdownlist", undefined, names); ui.preset.selection = 0;
-
-        ui.cv = win.add("customButton", [0, 0, 300, 150]); ui.cv.preferredSize = [300, 150];
-
-        var cr = row(win);
-        function swatch(k, label) {
-            var g = cr.add("group"), b = g.add("customButton", [0, 0, 26, 18]);
-            g.orientation = "row"; g.spacing = 3; b.preferredSize = [26, 18];
-            g.add("statictext", undefined, label);
+        // ------------------------------------------------ chips (one click each, the selected one lights up)
+        function chip(parent, group, key, text) {
+            var b = parent.add("customButton", [0, 0, 74, 22]), item = { b: b, group: group, key: key, text: text };
+            b.preferredSize = [74, 22]; b.helpTip = text;
             b.onDraw = function () {
-                try { var gr = this.graphics; gr.newPath(); gr.rectPath(0, 0, 26, 18); gr.fillPath(gr.newBrush(gr.BrushType.SOLID_COLOR, colors[k])); } catch (e) { }
+                try {
+                    var g = this.graphics, lit = (group === "look") ? sel.look === key : sel[group] === key;
+                    g.newPath(); g.rectPath(0, 0, 74, 22);
+                    g.fillPath(g.newBrush(g.BrushType.SOLID_COLOR, lit ? (group === "look" ? [0.85, 0.5, 0.15, 1] : [0.15, 0.38, 0.85, 1]) : [0.2, 0.2, 0.22, 1]));
+                    g.drawString(text, g.newPen(g.PenType.SOLID_COLOR, lit ? [1, 1, 1, 1] : [0.78, 0.78, 0.8, 1], 1), 5, 4);
+                } catch (e) { }
             };
-            b.onClick = function () {
-                var v = $.colorPicker(rgbInt(colors[k]));
-                if (v >= 0) { colors[k] = intRGB(v); try { b.notify("onDraw"); b.hide(); b.show(); } catch (e) { } refresh(); }
-            };
-            return b;
+            b.onClick = function () { pick(group, key); };
+            chips.push(item);
+            return item;
         }
-        ui.sA = swatch("a", "Accent"); ui.sB = swatch("b", "To"); ui.sD = swatch("dark", "Dark");
+        function chipRows(group, list, perRow, caption) {
+            var k, r = null;
+            if (caption) label(caption);
+            for (k = 0; k < list.length; k++) {
+                if (k % perRow === 0) r = row(win);
+                chip(r, group, list[k].key, list[k].name);
+            }
+        }
+        chipRows("look", [{ key: "rise", name: "1 Rise" }, { key: "throw", name: "2 Throw" }, { key: "tlead", name: "3 Type" }, { key: "soft", name: "4 Soft" }], 4, "VIDEO LOOKS");
+        chipRows("arrive", ARRIVE, 4, "ARRIVE");
+        chipRows("leave", LEAVE, 4, "LEAVE");
+        chipRows("colour", COLOURS, 4, "COLOUR");
 
-        function slider(label, mn, mx, val, fmt, parent) {
-            var g = row(parent || win), l = g.add("statictext", undefined, label), s, t;
+        // ------------------------------------------------ live preview
+        ui.cv = win.add("customButton", [0, 0, 300, 120]); ui.cv.preferredSize = [300, 120];
+        ui.cv.helpTip = "Click = play / pause";
+        ui.scrub = win.add("slider", undefined, 0, 0, 1000); ui.scrub.preferredSize.height = 14;
+
+        var lineNo = 0;
+        function sampleLine() {
+            var lines = ui.text.text.split(/\r\n|\r|\n/), i, ok = [];
+            for (i = 0; i < lines.length; i++) if (lines[i].replace(/\s/g, "")) ok.push(lines[i]);
+            if (!ok.length) return TF.parseLine("Sample text");
+            return TF.parseLine(ok[lineNo % ok.length]);
+        }
+        function tweaks() {
+            var st = ui.strength.s.value / 100;
+            return { speed: ui.speed.s.value / 100, throwK: st, blurK: st, hold: Math.round(ui.hold.s.value) / 10, plan: ui.plan.text };
+        }
+        function composeFor(pl) {
+            var sv = sel, ch;
+            if (pl && pl.tok) { ch = TF.parseChain(pl.tok); if (ch) sv = mergeSel(sel, ch); }
+            var tw = tweaks();
+            if (pl && pl.tok && ch) { tw.hold = undefined; tw.plan = undefined; }
+            return TF.fromBase(TF.compose(sv), tw);
+        }
+        function fontFor(g, px) {
+            var k = Math.max(6, Math.round(px));
+            if (!fonts[k]) { try { fonts[k] = ScriptUI.newFont("Arial", "BOLD", k); } catch (e) { fonts[k] = g.font; } }
+            return fonts[k];
+        }
+        function charW(g, ch, f) {
+            var key = ch + "|" + f.size, r;
+            if (widthCache[key] !== undefined) return widthCache[key];
+            try { r = g.measureString(ch, f); widthCache[key] = (r.width !== undefined) ? r.width : r[0]; } catch (e) { widthCache[key] = f.size * (ch === " " ? 0.3 : 0.55); }
+            return widthCache[key];
+        }
+        function drawPreview() {
+            var g = ui.cv.graphics, w = ui.cv.size.width, h = ui.cv.size.height, pl = sampleLine(), S = composeFor(pl), mk = TF.parseMarkup(pl.text.replace(/\s*\/\/\s*/g, " ")), U = unitCount(mk, S.unit);
+            var P = TF.plan(S, mk), T = TF.timing(S, U, P), st = TF.state(S, mk, P, T, tNow), flags = accentFlags(mk, S.accent), gp = TF.gradPos(mk, flags);
+            var txt = mk.text, ch, base = 34, f0 = fontFor(g, base), tw = 0, c, k, x, ci, lay = st.layer, sc0 = lay.s / 100, dv = dirVec(S.dir, S.drift), kk, px, u, col, f, fs, passes, o, bl, al, pen, sx;
+            for (c = 0; c < txt.length; c++) tw += charW(g, txt.charAt(c), f0);
+            base = Math.max(12, Math.min(40, base * (w - 28) / Math.max(1, tw)));
+            f0 = fontFor(g, base); tw = 0;
+            for (c = 0; c < txt.length; c++) tw += charW(g, txt.charAt(c), f0);
+            kk = base / 90;      // comp px -> canvas px
+            g.newPath(); g.rectPath(0, 0, w, h); g.fillPath(g.newBrush(g.BrushType.SOLID_COLOR, [0.93, 0.91, 0.855, 1]));
+            x = (w - tw * sc0) / 2; ci = 0;
+            if (S.grow && P && mk.lines === 1) {   // typed text grows from the middle: keep the visible part centred
+                var rev = 0, run = 0, cc2, uu;
+                for (cc2 = 0; cc2 < txt.length; cc2++) {
+                    run += charW(g, txt.charAt(cc2), f0);
+                    if (txt.charAt(cc2) !== " ") { uu = st.units[ci++]; if (uu && tNow >= uu.ts && run > rev) rev = run; }
+                }
+                ci = 0;
+                x += (tw - Math.max(rev, 1)) / 2 * sc0;
+            }
+            for (c = 0; c < txt.length; c++) {
+                ch = txt.charAt(c);
+                if (ch === " ") { x += charW(g, ch, f0) * sc0; continue; }
+                u = st.units[ci++]; if (!u) { x += charW(g, ch, f0) * sc0; continue; }
+                fs = base * sc0 * u.sc; f = fontFor(g, fs);
+                col = colors.a;
+                if (S.gradient && u.acc && gp[u.li] >= 0) col = mixc(colors.a, colors.b, gp[u.li]);
+                if (u.mix > 0) col = mixc(col, colors.dark, u.mix);
+                px = charW(g, ch, f0) * sc0;
+                sx = x + (px - charW(g, ch, f)) / 2 + u.dx * kk + dv[0] * lay.y * kk;
+                bl = Math.max(u.bx, u.by); al = clamp(u.op, 0, 1);
+                if (al > 0.01) {
+                    passes = bl > 1.5 ? [[0, 0], [u.bx * 0.45, 0], [-u.bx * 0.45, 0], [0, u.by * 0.45], [0, -u.by * 0.45]] : [[0, 0]];
+                    for (k = 0; k < passes.length; k++) {
+                        pen = g.newPen(g.PenType.SOLID_COLOR, [col[0], col[1], col[2], passes.length > 1 ? al * 0.34 : al], 1);
+                        g.drawString(ch, pen, sx + passes[k][0] * kk * sc0, h * 0.5 - fs * 0.62 + (u.dy + dv[1] * lay.y) * kk + passes[k][1] * kk * sc0, f);
+                    }
+                }
+                x += px;
+            }
+            // timeline hint
+            g.newPath(); g.rectPath(0, h - 3, w * clamp(tNow / T.life, 0, 1), 3); g.fillPath(g.newBrush(g.BrushType.SOLID_COLOR, [0.15, 0.38, 0.85, 1]));
+            ui.life = T.life;
+        }
+        ui.cv.onDraw = function () { try { drawPreview(); } catch (e) { } };
+        ui.cv.onClick = function () { playing = !playing; T0 = now() - tNow * 1000; };
+        ui.scrub.onChanging = ui.scrub.onChange = function () { playing = false; tNow = (ui.scrub.value / 1000) * (ui.life || 1); redraw(); };
+        // 12 frames per second is plenty for a preview and keeps weak machines cool
+        $.global.TextFlowTick = function () {
+            try {
+                if (!alive || !ui.cv.visible && !(host instanceof Panel)) return;
+                if (playing) {
+                    tNow = (now() - T0) / 1000;
+                    if (tNow > (ui.life || 1) + 0.5) { T0 = now(); tNow = 0; lineNo++; }
+                    try { ui.scrub.value = clamp(tNow / (ui.life || 1), 0, 1) * 1000; } catch (e1) { }
+                    redraw();
+                }
+                app.scheduleTask("TextFlowTick()", 80, false);
+            } catch (e) { alive = false; }
+        };
+        try { app.scheduleTask("TextFlowTick()", 200, false); } catch (e3) { }
+
+        // ------------------------------------------------ sliders
+        function slider(text, mn, mx, val, fmt, parent) {
+            var g = row(parent || win), l = g.add("statictext", undefined, text), s, t;
             l.preferredSize.width = 52;
             s = g.add("slider", undefined, val, mn, mx); s.preferredSize.width = 190;
             t = g.add("statictext", undefined, fmt(val)); t.preferredSize.width = 46;
-            s.onChanging = s.onChange = function () { t.text = fmt(this.value); refresh(); };
+            s.onChanging = s.onChange = function () { t.text = fmt(this.value); restart(); };
             return { s: s, set: function (v) { s.value = v; t.text = fmt(v); } };
         }
         ui.speed = slider("Speed", 40, 300, 100, function (v) { return Math.round(v) + "%"; });
-        ui.throwK = slider("Throw", 0, 200, 100, function (v) { return Math.round(v) + "%"; });
-        ui.blurK = slider("Blur", 0, 200, 100, function (v) { return Math.round(v) + "%"; });
-        ui.hold = slider("Hold", 0, 40, 8, function (v) { return (Math.round(v) / 10) + " s"; });
+        ui.strength = slider("Strength", 0, 200, 100, function (v) { return Math.round(v) + "%"; });
+        ui.hold = slider("Hold", 0, 40, 5, function (v) { return (Math.round(v) / 10) + " s"; });
+        function restart() { playing = true; T0 = now(); tNow = 0; lineNo = 0; redraw(); }
 
         ui.go = win.add("button", undefined, "ANIMATE");
-        ui.more = win.add("button", undefined, "More options  +");
-        ui.pan = win.add("group"); ui.pan.orientation = "column"; ui.pan.alignChildren = ["fill", "top"]; ui.pan.spacing = 5; ui.pan.visible = false;
-        var P = ui.pan;
+        ui.msg = win.add("statictext", undefined, "Type your text, pick a look, press ANIMATE.", { multiline: true });
+        ui.msg.preferredSize = [300, 28];
 
-        var dr = row(P);
-        ui.unit = dr.add("dropdownlist", undefined, ["Letters", "Words", "Lines", "Whole phrase"]);
-        ui.dir = dr.add("dropdownlist", undefined, ["Straight away", "Up & away", "Down & away", "Left", "Right"]);
-        ui.acc = dr.add("dropdownlist", undefined, ["Marked {}", "All accent", "No accent"]);
-        ui.unit.preferredSize.width = 84; ui.dir.preferredSize.width = 98; ui.acc.preferredSize.width = 84;
-        ui.unit.onChange = ui.dir.onChange = ui.acc.onChange = function () { refresh(); };
-        ui.tilt = slider("Tilt", 0, 75, 0, function (v) { return Math.round(v) + "\u00B0"; }, P);
-        var kr = row(P);
-        ui.depth = kr.add("checkbox", undefined, "3D depth (real Z throw)"); ui.bgc = kr.add("checkbox", undefined, "Light background"); ui.bgc.value = true;
-        var cr2 = row(P); cr2.add("statictext", undefined, "Background");
-        (function () {
-            var b = cr2.add("customButton", [0, 0, 26, 18]); b.preferredSize = [26, 18];
-            b.onDraw = function () { try { var gr = this.graphics; gr.newPath(); gr.rectPath(0, 0, 26, 18); gr.fillPath(gr.newBrush(gr.BrushType.SOLID_COLOR, colors.bg)); } catch (e) { } };
-            b.onClick = function () { var v = $.colorPicker(rgbInt(colors.bg)); if (v >= 0) { colors.bg = intRGB(v); try { b.notify("onDraw"); b.hide(); b.show(); } catch (e) { } } };
-        })();
+        // ------------------------------------------------ everything else, folded away
+        ui.more = win.add("button", undefined, "More  +");
+        ui.pan = win.add("group"); ui.pan.orientation = "column"; ui.pan.alignChildren = ["fill", "top"]; ui.pan.spacing = 4; ui.pan.visible = false;
+        var P = ui.pan, cr = row(P);
+        function swatch(k, text) {
+            var g = cr.add("group"), b = g.add("customButton", [0, 0, 26, 18]);
+            g.orientation = "row"; g.spacing = 3; b.preferredSize = [26, 18];
+            g.add("statictext", undefined, text);
+            b.onDraw = function () { try { var gr = this.graphics; gr.newPath(); gr.rectPath(0, 0, 26, 18); gr.fillPath(gr.newBrush(gr.BrushType.SOLID_COLOR, colors[k])); } catch (e) { } };
+            b.onClick = function () { var v = $.colorPicker(rgbInt(colors[k])); if (v >= 0) { colors[k] = intRGB(v); try { b.notify("onDraw"); b.hide(); b.show(); } catch (e) { } redraw(); } };
+        }
+        swatch("a", "Blue"); swatch("b", "To"); swatch("dark", "Dark"); swatch("bg", "Bg");
         var pr = row(P); pr.add("statictext", undefined, "Word timing");
-        ui.plan = pr.add("edittext", undefined, ""); ui.plan.preferredSize = [200, 22];
-        ui.plan.helpTip = "One entry per word. L = throw-in, T = typed letters, W = whole word; a number = start time in s; /x = letter interval or fade time; sx = turns dark at x s. Example: L0s0.95 T0.4/0.055 W1.1/0.15";
-        ui.plan.onChange = function () { refresh(); };
+        ui.plan = pr.add("edittext", undefined, ""); ui.plan.preferredSize = [210, 22];
+        ui.plan.helpTip = "One entry per word. L = throw-in, T = typed letters, W = whole word. A number = start time in s, /x = letter interval or fade time, sx = turns dark at x s.\nExample: L0.02s0.95 T0.42/0.055 W1.1/0.15";
+        ui.plan.onChange = function () { restart(); };
+        var mr = row(P); mr.add("statictext", undefined, "My looks");
+        ui.mine = mr.add("dropdownlist", undefined, []); ui.mine.preferredSize.width = 200;
+        function fillMine() {
+            var k, lk = USERLOOKS; ui.mine.removeAll();
+            for (k = 0; k < lk.length; k++) ui.mine.add("item", lk[k].name);
+        }
+        fillMine();
+        ui.mine.onChange = function () { if (ui.mine.selection && USERLOOKS[ui.mine.selection.index]) pick("look", USERLOOKS[ui.mine.selection.index].key); };
         var br = row(P);
-        ui.save = br.add("button", undefined, "Save look"); ui.test = br.add("button", undefined, "Self-test");
+        ui.save = br.add("button", undefined, "Save as my look"); ui.test = br.add("button", undefined, "Self-test");
         ui.more.onClick = function () {
             ui.pan.visible = !ui.pan.visible;
             try { ui.pan.maximumSize.height = ui.pan.visible ? 10000 : 0; } catch (e0) { }
-            ui.more.text = ui.pan.visible ? "Fewer options  \u2212" : "More options  +";
+            ui.more.text = ui.pan.visible ? "Less  -" : "More  +";
             try { win.layout.layout(true); } catch (e1) { }
         };
         try { ui.pan.maximumSize.height = 0; } catch (e2) { }
-        ui.msg = win.add("statictext", undefined, "Select text layers to restyle them, or just press Animate.", { multiline: true });
-        ui.msg.preferredSize = [300, 32];
 
-        function accentMode() { return ["marked", "all", "none"][ui.acc.selection ? ui.acc.selection.index : 0]; }
-        function tweaks() {
-            return { speed: ui.speed.s.value / 100, throwK: ui.throwK.s.value / 100, blurK: ui.blurK.s.value / 100, tilt: Math.round(ui.tilt.s.value),
-                hold: Math.round(ui.hold.s.value) / 10, unit: (ui.unit.selection ? ui.unit.selection.index : 1) + 1, dir: (ui.dir.selection ? ui.dir.selection.index : 0) + 1,
-                accent: accentMode(), depth: ui.depth.value, plan: ui.plan.text };
+        // ------------------------------------------------ choosing
+        function loadSel() {
+            var S = TF.compose(sel);
+            ui.hold.set(Math.round(S.hold * 10)); ui.plan.text = S.plan || "";
+            ui.speed.set(100); ui.strength.set(100);
         }
-        function opts() {
-            var o = defaultOpts();
-            o.colors = { a: colors.a, b: colors.b, dark: colors.dark, bg: colors.bg };
-            o.background = ui.bgc.value; o.tweak = tweaks(); o.accentMode = accentMode();
-            return o;
+        function pick(group, key) {
+            var L, lk = TF.looks(), k;
+            if (group === "look") {
+                sel.look = key;
+                for (k = 0; k < lk.length; k++) if (lk[k].key === key) { sel.arrive = lk[k].arrive; sel.leave = lk[k].leave; sel.colour = lk[k].colour; }
+            } else { sel.look = null; sel[group] = key; }
+            loadSel(); redrawChips(); restart();
         }
-        function look() { return TF.fromBase(base, tweaks()); }
-        function sample() {
-            var lines = ui.text.text.split(/\r\n|\r|\n/), i;
-            for (i = 0; i < lines.length; i++) if (lines[i].replace(/\s/g, "")) return TF.parseMarkup(lines[i].replace(/^\s*@\S+\s+/, ""));
-            return TF.parseMarkup("Sample text");
-        }
-
-        function drawPreview() {
-            var g = ui.cv.graphics, w = ui.cv.size.width, h = ui.cv.size.height, S = look(), mk = sample(), U = unitCount(mk, S.unit), c = TF.curve(S, U, 9, TF.plan(S, mk)), T = c.T;
-            var x0 = 10, x1 = w - 10, topH = 70, rows = c.units.length, rh = Math.max(3, Math.min(10, (topH - 8) / rows - 1)), i, y, u, k;
-            var base0 = topH + 8, ch = h - base0 - 16, smax = 100, smin = 100, ym = 0, dk = colors.dark;
-            function X(t) { return x0 + (x1 - x0) * t / T.life; }
-            function pen(col, wd) { return g.newPen(g.PenType.SOLID_COLOR, col, wd); }
-            function fill(col) { return g.newBrush(g.BrushType.SOLID_COLOR, col); }
-            function rect(a, b, yy, hh, col) { if (b - a < 1) b = a + 1; g.newPath(); g.rectPath(a, yy, b - a, hh); g.fillPath(fill(col)); }
-            function Y(s) { return base0 + ch * (1 - (s - smin) / Math.max(1, smax - smin)); }
-            g.newPath(); g.rectPath(0, 0, w, h); g.fillPath(fill([0.09, 0.09, 0.1, 1]));
-            for (i = 0; i < rows; i++) {
-                u = c.units[i]; y = 6 + i * (rh + 1);
-                rect(X(0), X(T.life), y + rh / 2 - 0.5, 1, [0.25, 0.25, 0.27, 1]);
-                rect(X(u.in0), X(u.in1), y, rh, colors.a);
-                if (S.swNow) rect(X(u.in1 + S.swDelay), X(u.in1 + S.swDelay + S.swDur), y, rh, [Math.max(dk[0], 0.4), Math.max(dk[1], 0.4), Math.max(dk[2], 0.4), 1]);
-                rect(X(u.ex0), X(u.ex1), y, rh, [0.8, 0.35, 0.3, 1]);
-            }
-            for (k = 0; k < c.scale.length; k++) { smax = Math.max(smax, c.scale[k]); smin = Math.min(smin, c.scale[k]); }
-            g.newPath(); g.moveTo(x0, Y(100)); g.lineTo(x1, Y(100)); g.strokePath(pen([0.3, 0.3, 0.32, 1], 1));
-            g.newPath();
-            for (k = 0; k < c.scale.length; k++) { if (k === 0) g.moveTo(x0, Y(c.scale[k])); else g.lineTo(x0 + (x1 - x0) * k / (c.scale.length - 1), Y(c.scale[k])); }
-            g.strokePath(pen([0.3, 0.7, 1, 1], 2));
-            for (k = 0; k < c.y.length; k++) ym = Math.max(ym, Math.abs(c.y[k]));
-            if (ym > 0) {
-                g.newPath();
-                for (k = 0; k < c.y.length; k++) {
-                    var qx = x0 + (x1 - x0) * k / (c.y.length - 1), qy = base0 + ch * 0.5 + (c.y[k] / ym) * ch * 0.45;
-                    if (k === 0) g.moveTo(qx, qy); else g.lineTo(qx, qy);
-                }
-                g.strokePath(pen([0.95, 0.75, 0.3, 1], 1));
-            }
-            g.drawString("scale " + Math.round(S.startScale) + " > 100 > " + Math.round(S.endScale) + " > " + Math.round(S.exitScale) + "%   " + T.life.toFixed(2) + " s" + (S.tilt > 0 ? "   tilt " + S.tilt + "°" : ""), pen([0.85, 0.85, 0.88, 1], 1), 8, h - 14);
-        }
-        ui.cv.onDraw = function () { try { drawPreview(); } catch (e) { } };
-
-        function loadBase(p) {
-            base = p;
-            ui.unit.selection = p.unit - 1; ui.dir.selection = p.dir - 1;
-            ui.acc.selection = p.accent === "all" ? 1 : (p.accent === "none" ? 2 : 0);
-            ui.speed.set(100); ui.throwK.set(100); ui.blurK.set(100); ui.tilt.set(p.tilt); ui.hold.set(Math.round(p.hold * 10));
-            ui.depth.value = !!p.depth; ui.plan.text = p.plan || "";
-            refresh();
-        }
-        ui.preset.onChange = function () { if (ui.preset.selection) loadBase(presets[ui.preset.selection.index]); };
-        loadBase(base);
+        loadSel();
+        ui.text.onChanging = function () { restart(); };
 
         function guard(name, fn) {
             app.beginUndoGroup(name);
             try { return fn(); } catch (e) { alert(TITLE + ": " + e.toString() + (e.line ? " (line " + e.line + ")" : "")); return null; } finally { app.endUndoGroup(); }
         }
+        function opts() { var o = defaultOpts(); o.colors = { a: colors.a, b: colors.b, dark: colors.dark, bg: colors.bg }; o.background = true; o.tweak = tweaks(); return o; }
         ui.go.onClick = function () {
             var c = app.project.activeItem; if (!isComp(c)) { alert(TITLE + ": open a composition first."); return; }
-            var o = opts(), S = look(), sel = c.selectedLayers, tl = [], j, warns = [], r, n = 0;
-            for (j = 0; j < sel.length; j++) if (isText(sel[j])) tl.push(sel[j]);
+            var o = opts(), S, sl = c.selectedLayers, tl = [], j, warns = [], r, n = 0;
+            for (j = 0; j < sl.length; j++) if (isText(sl[j])) tl.push(sl[j]);
             if (tl.length) {
+                S = composeFor(null);
                 TF.ensureBg(c, o);
                 guard(TITLE + " restyle", function () { for (j = 0; j < tl.length; j++) { warns = warns.concat(TF.convertLayer(c, tl[j], S, o)); n++; } });
                 if (warns.length) alert(TITLE + " - AE refused part of the animation. Please send me this text:\n\n" + warns.join("\n"));
                 ui.msg.text = "Restyled " + n + " layer(s)." + (warns.length ? " Refused: " + warns.slice(0, 2).join(" | ") : " Real keyframes - press U on a layer to edit.");
             } else {
-                r = guard(TITLE + " build", function () { return TF.buildSequence(c, ui.text.text.split(/\r\n|\r|\n/), S, o); });
+                r = guard(TITLE + " build", function () { return TF.buildSequence(c, ui.text.text.split(/\r\n|\r|\n/), sel, o); });
                 if (r && r.warnings.length) alert(TITLE + " - AE refused part of the animation. Please send me this text:\n\n" + r.warnings.join("\n"));
-                if (r) ui.msg.text = (o.bgAdded ? "Added a light background (dark text is invisible on a black comp). " : "") + "Built " + r.layers.length + " layer(s)." + (r.warnings.length ? " Refused: " + r.warnings.slice(0, 2).join(" | ") : " Real keyframes - press U on a layer to edit.");
+                if (r) ui.msg.text = (o.bgAdded ? "Added a light background. " : "") + "Built " + r.layers.length + " layer(s)." + (r.warnings.length ? " Refused: " + r.warnings.slice(0, 2).join(" | ") : " Real keyframes - press U on a layer to edit.");
             }
         };
         ui.save.onClick = function () {
-            var nm = prompt("Name for this look:", "My look"), j; if (!nm) return;
-            saveUserPreset(look(), nm);
-            presets = allPresets(); ui.preset.removeAll();
-            for (j = 0; j < presets.length; j++) ui.preset.add("item", presets[j].name);
-            ui.preset.selection = presets.length - 1;
+            var nm = prompt("Name for this look:", "My look"); if (!nm) return;
+            saveUserLook(nm, sel, composeFor(null));
+            fillMine(); ui.msg.text = "Saved. Pick it under More > My looks, or type @" + String(nm).toLowerCase().replace(/[^a-z]/g, "") + " at the start of a line.";
         };
         ui.test.onClick = function () {
             if (!confirm("Build every look in a temporary comp and check it?")) return;
@@ -883,6 +1106,7 @@
 
         win.layout.layout(true);
         win.onResizing = win.onResize = function () { this.layout.resize(); };
+        win.onClose = function () { alive = false; };
         return win;
     }
 

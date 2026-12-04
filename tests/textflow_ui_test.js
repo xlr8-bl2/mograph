@@ -1,0 +1,47 @@
+// Drives the real panel code (buildUI) against a permissive ScriptUI mock: every control is created, every chip,
+// button and slider is used, the preview canvas is drawn at many times. Catches typos and runtime errors the
+// engine tests cannot see. It cannot prove how the panel looks inside After Effects.
+const created=[],drawn={n:0,calls:0};
+function makeG(){return {newPath(){},rectPath(){},fillPath(){},strokePath(){},moveTo(){},lineTo(){},closePath(){},newPen:()=>({}),newBrush:()=>({}),drawString(){drawn.n++},
+  measureString:(s,f)=>({width:((f&&f.size)||12)*0.55,height:12}),font:{size:12},PenType:{SOLID_COLOR:1},BrushType:{SOLID_COLOR:1}}}
+class Ctl{constructor(type,text){this.type=type;this.text=text||'';this.children=[];this.visible=true;this.value=0;this.size={width:300,height:120};this.preferredSize={width:0,height:0};
+  this.maximumSize={width:0,height:0};this.selection=null;this.items=[];this.graphics=makeG();created.push(this)}
+ add(type,a,b,c,d){const t=(typeof a==='string')?a:(typeof b==='string'?b:'');const x=new Ctl(type,t);if(type==='slider'){x.value=b;x.minvalue=c;x.maxvalue=d}
+  if(type==='dropdownlist'){x.items=[]}this.children.push(x);if(type==='edittext'&&typeof b==='string')x.text=b;return x}
+ removeAll(){this.items=[]} notify(){} hide(){this.visible=false} show(){this.visible=true}
+ get layout(){return {layout(){},resize(){}}}}
+class Panel extends Ctl{constructor(){super('panel','')}} class Window extends Ctl{constructor(){super('window','')} center(){} show(){}}
+let sched=0,alerts=[];
+const {ctx,CompItem}=require('./ae_mock')(c=>{
+  c.Panel=Panel;c.Window=Window;c.thisObj=new Panel();c.ScriptUI={newFont:(n,s,z)=>({name:n,style:s,size:z})};
+  c.alert=m=>alerts.push(String(m));c.confirm=()=>true;c.prompt=()=>'My look';
+  c.app.scheduleTask=()=>{sched++};c.app.settings={haveSetting:()=>false,getSetting:()=>'',saveSetting(){}};
+  c.$.colorPicker=()=>0x2563D8;
+});
+let pass=0,fail=0;const ok=(c,m)=>{if(c)pass++;else{fail++;console.log('FAIL',m)}};
+const byType=t=>created.filter(x=>x.type===t);
+const dims=b=>Array.isArray(b.preferredSize)?b.preferredSize:[b.preferredSize.width,b.preferredSize.height];
+const chips=byType('customButton').filter(b=>b.onClick&&dims(b)[0]===74);
+ok(chips.length===4+8+6+5,'4 looks + 8 arrive + 6 leave + 5 colour chips: '+chips.length);
+const cv=byType('customButton').find(b=>dims(b)[1]===120);ok(!!cv&&!!cv.onDraw,'preview canvas exists');
+ok(typeof ctx.TextFlowTick==='function'||typeof ctx.$.global.TextFlowTick==='function','preview tick registered');
+// draw the preview at many times for every chip combination
+const tick=ctx.$.global.TextFlowTick;
+const scrub=byType('slider').find(x=>x.maxvalue===1000);
+for(const c of chips){c.onClick();for(const v of [0,100,250,450,600,800,950,1000]){scrub.value=v;scrub.onChange();cv.onDraw();}}
+ok(drawn.n>200,'preview draws letters '+drawn.n);
+const sliders=byType('slider');ok(sliders.length>=4,'sliders + scrub '+sliders.length);
+sliders.forEach(s=>{s.value=(s.maxvalue||100)/2;s.onChange&&s.onChange();s.onChanging&&s.onChanging()});
+tick();tick();ok(sched>=1,'tick reschedules itself');
+cv.onClick();cv.onClick();
+// animate into a comp
+const comp=new CompItem('c',1920,1080);comp.selectedLayers=[];ctx.app.project.activeItem=comp;ctx.CompItem=CompItem;
+const go=byType('button').find(b=>b.text==='ANIMATE');ok(!!go,'ANIMATE exists');go.onClick();
+ok(comp.numLayers>=5,'ANIMATE built the layers '+comp.numLayers+' alerts '+JSON.stringify(alerts));
+ok(alerts.length===0,'no alert: '+alerts.join('|').slice(0,200));
+// More panel, self-test, save
+const more=byType('button').find(b=>b.text.indexOf('More')===0);more.onClick();more.onClick();
+const test=byType('button').find(b=>b.text==='Self-test');test.onClick();ok(alerts.length===1&&/looks built cleanly/.test(alerts[0])&&!/FAIL/.test(alerts[0]),'self-test through the panel: '+(alerts[0]||'').split('\n').pop());
+byType('button').find(b=>b.text==='Save as my look').onClick();
+ok(true,'save look ran');
+console.log(pass+' passed, '+fail+' failed');process.exit(fail?1:0);
