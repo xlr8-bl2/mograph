@@ -125,8 +125,10 @@
         pts = [];
         for (i = 0; i < PTS.length; i++) pts.push([(PTS[i][0] - C[0]) * K, (PTS[i][1] - C[1]) * K]);
         path(v, pts, false, "Path");
-        var trim = v.addProperty("ADBE Vector Filter - Trim"); trim.name = "Trim";
+        v.addProperty("ADBE Vector Filter - Trim").name = "Trim";
         stroke(v);
+        // adding a property makes AE drop earlier handles in that group ("Object is invalid"), so look Trim up again
+        var trim = contents(L).property("Line").property("ADBE Vectors Group").property("Trim");
         tr(L, "ADBE Position").setValue([SIZE / 2, SIZE / 2]);
         key(trim.property("ADBE Vector Trim End"), LINE_START, 0, LINE_START + LINE_DUR, 100);
 
