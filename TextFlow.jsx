@@ -757,7 +757,7 @@
 
     // one line = one text layer.   [&delay] [@look | @arrive>leave:colour] text
     //   &1.04   starts together with the previous layer (1.04 s after it) and leaves with it
-    //   @soft   a video look      @rise>throw   arrive + leave      @slidel>fade:blue   arrive + leave + colour
+    //   at-sign + soft = a video look,  rise>throw = arrive + leave,  slidel>fade:blue = arrive + leave + colour
     TF.parseLine = function (line) {
         var par = false, delay = 0, tok = null, m = String(line).match(/^\s*&([\d.]*)\s*([\s\S]*)$/);
         if (m) { par = true; delay = m[1] !== "" ? parseFloat(m[1]) : 0; line = m[2]; }
