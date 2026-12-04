@@ -64,8 +64,8 @@ ok(Math.abs(pos.keys[0].t-1)<1e-9&&Math.abs(pos.keys[2].t-(1+r.T.life))<1e-9,'ke
 ok(L.outPoint-L.inPoint===r.T.life,'layer length = life');
 // animators
 const an=L.property('ADBE Text Properties').property('ADBE Text Animators');
-const nm=an.kids.map(a=>a.name);ok(nm.indexOf('TF Enter')>=0&&nm.indexOf('TF Exit')>=0&&nm.indexOf('TF Gradient')>=0,'animators '+nm);
-const en=an.kids.find(a=>a.name==='TF Enter');const sel=en.property('ADBE Text Selectors').property(1);
+const nm=an.kids.map(a=>a.name);ok(nm.some(n=>n.indexOf('TF Enter')===0)&&nm.some(n=>n.indexOf('TF Exit')===0)&&nm.some(n=>n.indexOf('TF Colour - accent gradient')===0)&&nm.every(n=>n.length>12),'animators are labelled: '+nm.join(' | '));
+const en=an.kids.find(a=>a.name.indexOf('TF Enter')===0);const sel=en.property('ADBE Text Selectors').property(1);
 const mx=sel.property('ADBE Text Range Advanced').property('ADBE Text Selector Max Amount');
 ok(mx.keys.length===2&&mx.keys[0].v===100&&mx.keys[1].v===0,'phrase enter = max amount 100->0');
 // words rise, staggered -> offset keys
@@ -73,8 +73,8 @@ const S1=TF.fromBase({unit:2,order:1,stagger:.13,ramp:.28,inBlurX:18,inBlurY:18,
 const o2=Object.assign({},o,{depth:false});
 const r2=TF.buildPhrase(comp,'Ever bought {something}',S1,o2,0);
 const an2=r2.layer.property('ADBE Text Properties').property('ADBE Text Animators');
-const en2=an2.kids.find(a=>a.name==='TF Enter').property('ADBE Text Selectors').property(1);
-const sels=an2.kids.find(a=>a.name==='TF Enter').property('ADBE Text Selectors').kids;
+const en2=an2.kids.find(a=>a.name.indexOf('TF Enter')===0).property('ADBE Text Selectors').property(1);
+const sels=an2.kids.find(a=>a.name.indexOf('TF Enter')===0).property('ADBE Text Selectors').kids;
 ok(sels.length===3,'one selector per word: '+sels.length);
 const mk3=sels.map(s=>s.property('ADBE Text Range Advanced').property('ADBE Text Selector Max Amount').keys);
 ok(mk3.every((k,i)=>k[0].v===100&&k[k.length-1].v===0&&Math.abs(k[k.length-1].t-(i*.13+.28))<1e-9),'each word fades out its mask at i*stagger+ramp: '+JSON.stringify(mk3[2]));
@@ -82,11 +82,11 @@ ok(Math.abs(r2.T.enterD-(2*.13+.28))<1e-9,'enter duration = (U-1)*stagger+ramp')
 ok(sels.map(s=>[s.property('ADBE Text Percent Start').value,s.property('ADBE Text Percent End').value]).every((p,i)=>Math.abs(p[0]-100*i/3)<1e-9&&Math.abs(p[1]-100*(i+1)/3)<1e-9),'selector ranges partition the text');
 // many units -> flowing Offset within AE limits
 const longTxt=Array.from({length:30},(_,i)=>'w'+i).join(' ');
-const r5=TF.buildPhrase(comp,longTxt,S1,o2,0);const en5=r5.layer.property('ADBE Text Properties').property('ADBE Text Animators').kids.find(a=>a.name==='TF Enter').property('ADBE Text Selectors').property(1);
+const r5=TF.buildPhrase(comp,longTxt,S1,o2,0);const en5=r5.layer.property('ADBE Text Properties').property('ADBE Text Animators').kids.find(a=>a.name.indexOf('TF Enter')===0).property('ADBE Text Selectors').property(1);
 const off=en5.property('ADBE Text Percent Offset');
 ok(r5.warnings.length===0&&off.keys.length===2&&off.keys[0].v===0&&off.keys[1].v===100,'30 words use Offset 0->100 (limit) '+r5.warnings);
 ok(Math.abs(off.keys[1].t-30*.13)<1e-9,'offset mode lasts U*stagger');
-const dark=an2.kids.find(a=>a.name==='TF Dark');
+const dark=an2.kids.find(a=>a.name.indexOf('TF Colour - turns dark')===0);
 ok(dark&&dark.property('ADBE Text Selectors').numProperties===2,'dark selectors for the 2 non-accent words');
 const dsel=dark.property('ADBE Text Selectors').property(1).property('ADBE Text Range Advanced').property('ADBE Text Selector Max Amount');
 ok(dsel.keys.length===3&&dsel.keys[2].v===100,'dark switch keys');
@@ -114,23 +114,43 @@ ok(p6.interp&&p6.interp[2][1]==='L'&&p6.interp[3][0]==='L'&&p6.interp[3][1]==='B
 ok(Math.abs(p6.eases[4][0][2].speed)>1000&&p6.eases[4][0][2].influence<40,'exit arrives at speed with low influence');
 const vz=(i)=>Math.abs(p6.keys[i+1].v[2]-p6.keys[i].v[2])/(p6.keys[i+1].t-p6.keys[i].t);
 ok(vz(2)>vz(1)*8,'exit is much faster than the glide');
-// ---- lead letters ($500 cheaper...)
-const Sl=P('tlead');const r7=TF.buildPhrase(comp,'$500 cheaper a week {later?}',Sl,o,0);ok(r7.warnings.length===0,'lead no warnings '+r7.warnings);
-const an7=r7.layer.property('ADBE Text Properties').property('ADBE Text Animators').kids.filter(a=>a.name==='TF Enter');
-ok(an7.length===2,'lead + type enter animators');
-const ls=an7[0].property('ADBE Text Selectors').kids[0];ok(Math.abs(ls.property('ADBE Text Percent End').value-100*4/22)<1e-9,'lead covers first word only');
-const ts=an7[1].property('ADBE Text Selectors').kids;ok(ts.length===18,'remaining letters typed one by one '+ts.length);
-const k0=ts[0].property('ADBE Text Range Advanced').property('ADBE Text Selector Max Amount').keys;ok(k0[0].t>=Sl.leadRamp-1e-9,'typing starts after the lead lands');
+// ---- lead + typed letters + whole words ($500 cheaper a week later?)
+const Sl=Object.assign({},P('tlead'),{plan:''});const mk7=TF.parseMarkup('{$500} cheaper a week {later?}');const P7=TF.plan(Sl,mk7);
+ok(P7&&P7.lead.length===1&&P7.lead[0].a===0&&P7.lead[0].b===3,'plan: first word is the lead throw-in');
+ok(P7.evs.filter(e=>e.a===e.b).length===7+1+4+6-0,'plan: every remaining letter is its own typed event '+P7.evs.length);
+const r7=TF.buildPhrase(comp,'{$500} cheaper a week {later?}',Sl,o,0);ok(r7.warnings.length===0,'plan no warnings '+r7.warnings);
+const names7=r7.layer.property('ADBE Text Properties').property('ADBE Text Animators').kids.map(a=>a.name);
+ok(names7.some(n=>n.indexOf('TF Enter - lead word')===0),'lead animator labelled: '+names7.join(' | '));
+const an7=r7.layer.property('ADBE Text Properties').property('ADBE Text Animators').kids.filter(a=>a.name.indexOf('TF Enter')===0&&a.name.indexOf('lead')<0);
+const ts=an7[an7.length-1].property('ADBE Text Selectors').kids;ok(ts.length===P7.evs.length,'one labelled selector per typed letter '+ts.length);
+const k0=ts[0].property('ADBE Text Range Advanced').property('ADBE Text Selector Max Amount').keys;ok(k0[0].t>=0&&k0[1].t>=Sl.leadRamp-1e-9,'typing starts after the lead lands');
+ok(ts.every(t=>t.name&&t.name.length>3),'selectors are named');
+// custom plan string: lead, typed word, pause, then whole words; dark switch for word 1
+const Sp=Object.assign({},Sl,{plan:'L0s0.95 T0.4/0.055 T W1.05 W',lead:0,swNow:0});
+const P8=TF.plan(Sp,mk7);ok(Math.abs(P8.sw[0]-0.95)<1e-9&&P8.sw[1]===-1,'plan: dark switch time for word 1');
+ok(P8.span[3].mode==='W'&&Math.abs(P8.span[3].t0-1.05)<1e-9&&P8.span[4].t0>=P8.span[3].t1-1e-9,'plan: whole words follow in order');
+ok(Math.abs(P8.span[1].t0-0.4)<1e-9&&Math.abs(P8.evs[1].t-P8.evs[0].t-0.055)<1e-9,'plan: typed at 0.055 s per letter');
+const r9=TF.buildPhrase(comp,'{$500} cheaper a week {later?}',Sp,o,0);ok(r9.warnings.length===0,'custom plan builds '+r9.warnings);
+const dk9=r9.layer.property('ADBE Text Properties').property('ADBE Text Animators').kids.find(a=>a.name.indexOf('TF Colour - turns dark')===0);
+ok(dk9&&dk9.property('ADBE Text Selectors').kids.length===4,'dark animator: 3 dark words + the switching lead word');
 // ---- inX slide
-const Sw=P('whisper');const r8=TF.buildPhrase(comp,"We've all been there.",Sw,o,0);ok(r8.warnings.length===0,'whisper no warnings');
-const en8=r8.layer.property('ADBE Text Properties').property('ADBE Text Animators').kids.filter(a=>a.name==='TF Enter')[0];
+const Sw=Object.assign({},P('soft'),{inX:70,plan:''});const r8=TF.buildPhrase(comp,"we've all been there.",Sw,o,0);ok(r8.warnings.length===0,'soft no warnings '+r8.warnings);
+const en8=r8.layer.property('ADBE Text Properties').property('ADBE Text Animators').kids.filter(a=>a.name.indexOf('TF Enter')===0)[0];
 ok(en8.property('ADBE Text Animator Properties').kids.filter(k=>k.matchName==='ADBE Text Position 3D')[0].value[0]>0,'inX moves words in sideways');
 // preview curve follows the new throw
 const cT=TF.curve(St,1,9),mn=Math.min.apply(null,cT.scale);ok(Math.abs(cT.scale[0]-195)<1e-9&&mn<50,'throw preview ends far '+mn.toFixed(1));
-const cL=TF.curve(Sl,22,9,4);ok(cL.units[0].in1<=Sl.leadRamp+1e-9&&cL.units[5].in0>Sl.leadRamp,'lead preview: first word lands before typing');
+const cL=TF.curve(Sl,22,9,P7);ok(cL.units.length===5&&cL.units[0].in1<=Sl.leadRamp+1e-9&&cL.units[1].in0>=Sl.leadRamp,'lead preview: first word lands before typing');
 // the preview/keyframe profile reproduces the measured video curve (width % of rest) within a few percent
 (function(){const T=[0.11,0.21,0.35,0.48,0.68,0.88,0.95,1.01,1.05],M=[132,115.6,106.7,100,94.4,88.9,83.3,76.7,67.8];
  const Sx=Object.assign({},St);const c=TF.curve(Sx,1,9);const life=c.T.life,N=c.scale.length-1;
  let worst=0;T.forEach((t,i)=>{const k=Math.round(t/life*N);worst=Math.max(worst,Math.abs(c.scale[k]-M[i]))});
  console.log('worst deviation from measured throw: '+worst.toFixed(1)+' % (life '+life.toFixed(2)+' s)');ok(worst<9,'throw matches the video curve, worst '+worst.toFixed(1));})();
+// all four study looks build with labelled animators and the right timeline
+['rise','throw','tlead','soft'].forEach(k=>{const SS=P(k),txt={rise:'Ever bought {something}',throw:'then found it',tlead:'{$500} cheaper a week {later?}',soft:"we've all {been there.}"}[k];
+ const rr=TF.buildPhrase(comp,txt,SS,o,0);ok(rr.warnings.length===0,k+' builds clean '+rr.warnings);
+ const nms=rr.layer.property('ADBE Text Properties').property('ADBE Text Animators').kids.map(a=>a.name);ok(nms.every(n=>/^TF (Enter|Exit|Colour) - /.test(n)),k+' labels '+nms.join(' | '));
+ console.log(k+': life '+rr.T.life.toFixed(2)+' s  animators: '+nms.join(' | '));});
+const lifeOf=k=>TF.buildPhrase(comp,{rise:'Ever bought {something}',throw:'then found it',tlead:'{$500} cheaper a week {later?}',soft:"we've all {been there.}"}[k],P(k),o,0).T.life;
+ok(Math.abs(lifeOf('rise')-0.8)<0.06&&Math.abs(lifeOf('throw')-1.13)<0.05&&Math.abs(lifeOf('tlead')-2.0)<0.08&&Math.abs(lifeOf('soft')-2.77)<0.12,'phrase lengths match the video (0.8 / 1.13 / 2.0 / 2.77 s)');
+const f2=TF.fromBase(P3=TF.presets().filter(p=>p.key==='tlead')[0],{speed:2});ok(f2.plan==='L0.01s0.475 T0.21/0.028 T0.5/0.028 W0.56/0.075 W0.635/0.09'.replace(/0\.028/g,'0.028')||f2.plan.indexOf('L0.01s0.475')===0,'speed slider stretches the word plan: '+f2.plan);
 console.log(pass+' passed, '+fail+' failed');process.exit(fail?1:0);

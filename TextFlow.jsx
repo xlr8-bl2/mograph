@@ -39,27 +39,37 @@
         swNow: 1, swDelay: 0.15, swDur: 0.32, gradient: 1, accent: "marked",
         layerIn: 0.14, layerOut: 0.17, startScale: 100, endScale: 88, exitScale: 82,
         dir: 1, drift: 0, tilt: 0, hold: 0.35, size: 1, settle: 1, depth: 0,
-        lead: 0, leadScale: 135, leadBlur: 22, leadRamp: 0.13, fadeIn: 0
+        lead: 0, leadScale: 135, leadBlur: 22, leadRamp: 0.13, fadeIn: 0, plan: "", outX: 0
     };
     // Looks measured from the reference video (30 fps, frame by frame):
     //  rise    phrase 1 "Ever bought something": words rise one by one, accent blue then turning dark
     //  throw   phrase 2 "then found it": arrives big + blurred and sharpens in ~0.13 s, glides away on Z
     //          (136% > 100% > ~55%) with a slight rise, then snaps away accelerating to ~20% in ~0.12 s
     //  tlead   phrase 3 "$500 cheaper a week later?": first word throws in blurred, the rest types in
-    //  whisper phrase 4 "We've all been there.": grey words arrive with horizontal motion blur, slide in
+    //  soft    phrase 4 "we've all been there.": soft grey words fade in from a wide blur, blue ending, slides away
     var PRESETS = [
-        { key: "rise", name: "Words Rise (blue to dark)", unit: 2, stagger: 0.115, ramp: 0.18, layerIn: 0.01, hold: 0.3,
-          endScale: 86, exitScale: 62, layerOut: 0.2, exitDur: 0.17, outBlurX: 30, outBlurY: 10 },
-        { key: "throw", name: "Camera Throw (near to far)", unit: 4, ramp: 0.15, fadeIn: 0.04, inBlurX: 30, inBlurY: 22, inRise: 0, outBlurX: 30, outBlurY: 22, outScale: 100,
+        // 1  "Ever bought something"  1.00-1.80 s: words every 0.115 s, each resolves from blur in ~0.12 s while rising a little;
+        //    blue words turn dark ~0.15 s later, the marked word keeps its blue-to-cyan gradient; the phrase recedes ~14% and smears out
+        { key: "rise", name: "1 Words Rise (blue to dark)", unit: 2, stagger: 0.115, ramp: 0.13, inRise: 18, inBlurX: 14, inBlurY: 14, layerIn: 0.01, hold: 0.28, settle: 0,
+          swNow: 1, swDelay: 0.15, swDur: 0.25, endScale: 86, exitScale: 70, layerOut: 0.3, exitDur: 0.17, outBlurX: 34, outBlurY: 8 },
+        // 2  "then found it"  1.80-2.93 s: whole phrase, full opacity at once but heavily blurred and ~190% big, resolves in 0.15 s,
+        //    glides away on Z (linear) and snaps away accelerating while blur + fade take 0.15 s  (profile fitted frame by frame)
+        { key: "throw", name: "2 Camera Throw (near to far)", unit: 4, ramp: 0.15, fadeIn: 0.04, inBlurX: 30, inBlurY: 22, inRise: 0, outBlurX: 30, outBlurY: 22, outScale: 100,
           swNow: 0, accent: "all", layerIn: 0.48, layerOut: 0.22, exitDur: 0.15, startScale: 195, endScale: 89, exitScale: 46, dir: 2, drift: 36, hold: 0.83, depth: 1 },
         { key: "floor", name: "Thrown Away (up the Y axis, tilted)", unit: 4, ramp: 0.15, fadeIn: 0.04, inBlurX: 28, inBlurY: 24, inRise: 0, outBlurX: 28, outBlurY: 24, outScale: 100,
           swNow: 0, accent: "all", layerIn: 0.48, layerOut: 0.22, exitDur: 0.15, startScale: 190, endScale: 80, exitScale: 36, dir: 2, drift: 70, tilt: 55, hold: 0.9, depth: 1 },
-        { key: "tlead", name: "Throw + Type ($500 cheaper...)", unit: 1, stagger: 0.055, ramp: 0.1, lead: 1, leadScale: 135, leadBlur: 22, leadRamp: 0.13, inBlurX: 8, inBlurY: 8, inRise: 0,
-          swNow: 0, gradient: 0, accent: "marked", exitDur: 0.2, outBlurX: 20, outBlurY: 10, outScale: 100, layerIn: 0.01, layerOut: 0.2, endScale: 100, exitScale: 100, hold: 0.9 },
+        // 3  "$500 cheaper a week later?"  2.95-4.97 s, timing per word (see the plan text):
+        //    $500 throws in big + blurred (0.16 s) and turns blue to dark at 0.95 s | "cheaper" typed every 0.055 s from 0.42 s | "a" typed at 1.0 s
+        //    "week" fades in at 1.12 s and "later?" (blue) at 1.27 s | the line slowly recedes, then smears out in 0.15 s
+        { key: "tlead", name: "3 Throw + Type + Words ($500 cheaper...)", unit: 1, stagger: 0.055, ramp: 0.1, lead: 1, leadScale: 150, leadBlur: 22, leadRamp: 0.16,
+          plan: "L0.02s0.95 T0.42/0.055 T1.0/0.055 W1.12/0.15 W1.27/0.18", inBlurX: 10, inBlurY: 10, inRise: 0, settle: 0,
+          swNow: 0, swDur: 0.08, gradient: 0, accent: "marked", exitDur: 0.15, outBlurX: 40, outBlurY: 6, outScale: 100, layerIn: 0.01, layerOut: 0.5, endScale: 82, exitScale: 72, hold: 0.4 },
         { key: "type", name: "Typewriter (letters)", unit: 1, stagger: 0.07, ramp: 0.12, inBlurX: 8, inBlurY: 8, inRise: 0, outBlurX: 14, outBlurY: 6, outScale: 96,
           swNow: 0, gradient: 1, exitDur: 0.15, layerIn: 0.01, layerOut: 0.15, endScale: 94, exitScale: 90, hold: 0.9 },
-        { key: "whisper", name: "Slide Blur (grey words)", unit: 2, stagger: 0.2, ramp: 0.22, inBlurX: 40, inBlurY: 0, inRise: 0, inX: 70, exitDur: 0.14, outBlurX: 60, outBlurY: 0, outScale: 100,
-          swNow: 0, gradient: 0, accent: "none", layerIn: 0.01, layerOut: 0.14, endScale: 96, exitScale: 94, hold: 0.7 },
+        // 4  "we've all (icon) been there."  5.03-7.8 s: soft grey words fade in from a wide blur (0.22 s) 0.3 s apart, a pause, then the blue
+        //    "been there." arrives; at the end everything slides down-right and smears away
+        { key: "soft", name: "4 Soft Words (we've all been there)", unit: 2, stagger: 0.3, ramp: 0.22, plan: "W0/0.22 W0.3/0.17 W1.04/0.24 W1.17/0.24", inBlurX: 18, inBlurY: 18, inRise: 0, exitDur: 0.28, outX: 60, outRise: -40, outBlurX: 40, outBlurY: 20, outScale: 100,
+          swNow: 0, gradient: 0, accent: "marked", layerIn: 0.01, layerOut: 0.28, endScale: 94, exitScale: 90, settle: 0, hold: 1.1 },
         { key: "wthrow", name: "Words Throw (rise + camera throw)", unit: 2, stagger: 0.1, ramp: 0.2, fadeIn: 0.05, inBlurX: 22, inBlurY: 18, inRise: 20, outBlurX: 28, outBlurY: 20, outScale: 100,
           swNow: 0, accent: "all", layerIn: 0.5, layerOut: 0.22, exitDur: 0.15, startScale: 150, endScale: 86, exitScale: 44, dir: 2, drift: 32, hold: 0.7, depth: 1 },
         { key: "slide", name: "Big Slide (close-up, streak exit)", unit: 2, stagger: 0.08, ramp: 0.3, inBlurX: 30, inBlurY: 4, inRise: 0, exitDur: 0.2, outBlurX: 60, outBlurY: 0, outScale: 100,
@@ -85,7 +95,7 @@
                 p = copy(DEF); p.key = "u" + i; p.name = arr[i]; p.user = true;
                 for (j = 0; j < parts.length; j++) {
                     kv = parts[j].split("="); if (kv.length < 2) continue;
-                    p[kv[0]] = (kv[0] === "accent") ? kv[1] : num(kv[1], DEF[kv[0]]);
+                    p[kv[0]] = (kv[0] === "accent" || kv[0] === "plan") ? kv.slice(1).join("=") : num(kv[1], DEF[kv[0]]);
                 }
                 out.push(p);
             } catch (e2) { }
@@ -133,18 +143,15 @@
     }
 
     // all times relative to the layer in point
-    function leadLetters(S, mk) { return (S.lead && S.unit === 1 && mk.words.length >= 2) ? mk.words[1].l0 : 0; }
-    TF.timing = function (S, U, lw) {
-        lw = lw || 0;
-        var R = U - lw, st = S.unit !== 4 && R > 1 && S.stagger > 0.001;
-        var es = S.unit !== 4 && U > 1 && S.exitStagger > 0.001;
-        var pu = U <= 24;   // one selector per unit = exact timing; many units fall back to a flowing Offset
-        var leadD = lw > 0 ? Math.max(0.02, S.leadRamp) + 0.05 : 0;
-        var enterD = leadD + (st ? (pu ? (R - 1) * S.stagger + Math.max(0.02, S.ramp) : R * S.stagger) : Math.max(0.02, S.ramp));
+    TF.timing = function (S, U, P) {
+        var st = !P && S.unit !== 4 && U > 1 && S.stagger > 0.001;
+        var es = !P && S.unit !== 4 && U > 1 && S.exitStagger > 0.001;
+        var pu = U <= 24 || !!P;   // one selector per unit = exact timing; many units fall back to a flowing Offset
+        var enterD = P ? Math.max(0.02, P.enterD) : (st ? (pu ? (U - 1) * S.stagger + Math.max(0.02, S.ramp) : U * S.stagger) : Math.max(0.02, S.ramp));
         var exitD = es ? (pu ? (U - 1) * S.exitStagger + Math.max(0.02, S.exitDur) : U * S.exitStagger) : Math.max(0.02, S.exitDur);
         var life = enterD + Math.max(0, S.hold) + exitD;
         var inD = Math.min(S.layerIn, life * 0.5), outD = Math.min(S.layerOut, life * 0.4);
-        return { st: st, es: es, pu: pu, lw: lw, leadD: leadD, enterD: enterD, exitD: exitD, life: life, inD: inD, outD: outD, tA: inD, tB: life - outD, settle: S.settle !== 0 };
+        return { st: st, es: es, pu: pu, P: P || null, enterD: enterD, exitD: exitD, life: life, inD: inD, outD: outD, tA: inD, tB: life - outD, settle: S.settle !== 0 };
     };
     function dirVec(dir, mag) {
         return dir === 2 ? [0, -mag] : (dir === 3 ? [0, mag] : (dir === 4 ? [-mag, 0] : (dir === 5 ? [mag, 0] : [0, 0])));
@@ -165,12 +172,12 @@
         }
         return v1;
     }
-    TF.curve = function (S, U, rows, lw) {
-        var T = TF.timing(S, U, lw), out = { T: T, units: [], scale: [], y: [] }, i, N = 90, zs, zb, zc, gl, z, t0, N0, t, s, y, x, R = Math.max(1, Math.min(rows || 10, U)), dv = dirVec(S.dir, S.drift), uI, in0, in1, ex0, ex1;
+    TF.curve = function (S, U, rows, P) {
+        var T = TF.timing(S, U, P), out = { T: T, units: [], scale: [], y: [] }, i, N = 90, zs, zb, zc, gl, z, t0, N0, t, s, y, x, R = Math.max(1, Math.min(rows || 10, P ? P.span.length : U)), dv = dirVec(S.dir, S.drift), uI, in0, in1, ex0, ex1;
         for (i = 0; i < R; i++) {
-            uI = R === U ? i : Math.floor(i * U / R);
-            if (lw && uI < lw) { in0 = 0; in1 = S.leadRamp; }
-            else { in0 = T.leadD + (T.st ? (uI - (lw || 0)) * S.stagger : 0); in1 = T.st ? in0 + S.ramp : T.enterD; }
+            uI = P ? i : (R === U ? i : Math.floor(i * U / R));
+            if (P) { in0 = P.span[uI].t0; in1 = P.span[uI].t1; }
+            else { in0 = T.st ? uI * S.stagger : 0; in1 = T.st ? in0 + S.ramp : T.enterD; }
             ex0 = T.life - T.exitD + (T.es ? uI * S.exitStagger : 0); ex1 = Math.min(T.life, ex0 + S.exitDur);
             out.units.push({ in0: in0, in1: Math.min(in1, T.enterD), ex0: ex0, ex1: ex1 });
         }
@@ -257,144 +264,203 @@
     var E_IN = [1, 8, 90, 1];      // first key out=8 | last key in=90
     var E_OUT = [1, 35, 18, 1];    // exits leave quickly: soft start, fast accelerating finish
 
-    // one selector per unit, each keyframed on its own (exact stagger, fade time and easing)
-    function perUnitKeys(A, bo, U, ranks, t0, delayStep, dur, entering, warn, u0) {
-        var u, sel, m, d;
-        u0 = u0 || 0;
-        for (u = u0; u < U; u++) {
-            sel = selOf(A, u === u0 ? 1 : 2);
-            trySet(warn, entering ? "enter keys" : "exit keys", function () {
-                sel.property("ADBE Text Percent Start").setValue(100 * u / U);
-                sel.property("ADBE Text Percent End").setValue(100 * (u + 1) / U);
-            });
-            adv(sel, "ADBE Text Range Type2", bo, warn);
-            adv(sel, "ADBE Text Selector Smoothness", 0, warn);
-            d = ranks[u - u0] * delayStep;
-            (function (sel, d) {
+    // One selector per event, each keyframed on its own Max Amount (exact start, fade time and easing).
+    // ev = { a: first unit, b: last unit (inclusive), t: start in s, d: duration in s }
+    function eventKeys(A, evs, bo, U, t0, entering, warn, label) {
+        var i, sel, m, ev;
+        for (i = 0; i < evs.length; i++) {
+            ev = evs[i];
+            sel = selOf(A, i === 0 ? 1 : 2);
+            (function (sel, ev) {
+                trySet(warn, entering ? "enter keys" : "exit keys", function () {
+                    sel.property("ADBE Text Percent Start").setValue(100 * ev.a / U);
+                    sel.property("ADBE Text Percent End").setValue(100 * (ev.b + 1) / U);
+                });
+                adv(sel, "ADBE Text Range Type2", bo, warn);
+                adv(sel, "ADBE Text Selector Smoothness", 0, warn);
+                try { sel.name = label(ev, i); } catch (en) { }
                 trySet(warn, entering ? "enter keys" : "exit keys", function () {
                     m = advProp(sel, "ADBE Text Selector Max Amount");
-                    if (entering) { if (d > 0.001) { key(m, t0, 100); key(m, t0 + d, 100, 1, E_IN[1]); } else key(m, t0, 100, 1, E_IN[1]); key(m, t0 + d + dur, 0, E_IN[2], 1); }
-                    else { if (d > 0.001) { key(m, t0, 0); key(m, t0 + d, 0, 1, E_OUT[1]); } else key(m, t0, 0, 1, E_OUT[1]); key(m, t0 + d + dur, 100, E_OUT[2], 1); }
+                    if (entering) { if (ev.t > 0.001) { key(m, t0, 100); key(m, t0 + ev.t, 100, 1, E_IN[1]); } else key(m, t0, 100, 1, E_IN[1]); key(m, t0 + ev.t + ev.d, 0, E_IN[2], 1); }
+                    else { if (ev.t > 0.001) { key(m, t0, 0); key(m, t0 + ev.t, 0, 1, E_OUT[1]); } else key(m, t0, 0, 1, E_OUT[1]); key(m, t0 + ev.t + ev.d, 100, E_OUT[2], 1); }
                 });
-            })(sel, d);
+            })(sel, ev);
         }
     }
-
     // everything at once: keyframes on the selector's Max Amount
     function amountKeys(sel, t0, D, entering) {
         var m = advProp(sel, "ADBE Text Selector Max Amount");
         if (entering) { key(m, t0, 100, 1, E_IN[1]); key(m, t0 + D, 0, E_IN[2], 1); }
         else { key(m, t0, 0, 1, E_OUT[1]); key(m, t0 + D, 100, E_OUT[2], 1); }
     }
+    function unitEvents(U, ranks, step, dur) {
+        var u, r = [];
+        for (u = 0; u < U; u++) r.push({ a: u, b: u, t: ranks[u] * step, d: dur });
+        return r;
+    }
 
-    function addDarkWord(A, first, mk, w, W, S, t0, T, warn) {
-        var sel = selOf(A, first ? 1 : 2), ws, ts, m;
+    // Per-word timing plan. A look can carry a text like  "L0s0.95 T0.4/0.055 T W1.05 W"  - one entry per word:
+    //   L = throw-in (big + blurred, like the first word of "$500 cheaper")   T = typed letter by letter
+    //   W = the whole word at once      number after the letter = start in s (omitted = right after the previous word)
+    //   /x = letter interval (T) or fade time (W)      sx = the word turns from accent to dark at x s
+    TF.plan = function (S, mk) {
+        var raw = S.plan ? String(S.plan).replace(/^\s+|\s+$/g, "").split(/\s+/) : [], W = mk.words.length, i, k, m, mode, t, cursor = 0, per, d, n, l0, evs = [], lead = [], sw = [], span = [], end = 0, auto = (S.lead && S.unit === 1 && W >= 2);
+        if (raw.length === 1 && raw[0] === "") raw = [];
+        if ((!raw.length && !auto) || W < 1 || mk.letters > 40) return null;
+        function add(list, ev) { list.push(ev); if (ev.t + ev.d > end) end = ev.t + ev.d; if (ev.t < span[i].t0) span[i].t0 = ev.t; if (ev.t + ev.d > span[i].t1) span[i].t1 = ev.t + ev.d; }
+        for (i = 0; i < W; i++) {
+            m = raw[i] ? raw[i].match(/^([LTWltw])(-?[\d.]*)(?:\/([\d.]+))?(?:[sS]([\d.]+))?$/) : null;
+            mode = m ? m[1].toUpperCase() : ((auto && i === 0) ? "L" : "T");
+            t = (m && m[2] !== "" && !isNaN(parseFloat(m[2]))) ? parseFloat(m[2]) : cursor;
+            n = mk.words[i].c1 - mk.words[i].c0 + 1; l0 = mk.words[i].l0;
+            sw.push(m && m[4] !== undefined ? parseFloat(m[4]) : -1);
+            span.push({ t0: 1e9, t1: 0, mode: mode });
+            if (mode === "L") { d = Math.max(0.02, S.leadRamp); add(lead, { a: l0, b: l0 + n - 1, t: t, d: d }); cursor = t + d + 0.05; }
+            else if (mode === "W") { d = (m && m[3]) ? parseFloat(m[3]) : S.ramp; d = Math.max(0.02, d); add(evs, { a: l0, b: l0 + n - 1, t: t, d: d }); cursor = t + d; }
+            else {
+                per = (m && m[3]) ? parseFloat(m[3]) : S.stagger; per = Math.max(0.005, per);
+                for (k = 0; k < n; k++) add(evs, { a: l0 + k, b: l0 + k, t: t + k * per, d: Math.max(0.02, S.ramp) });
+                cursor = t + n * per;
+            }
+        }
+        return { lead: lead, evs: evs, sw: sw, span: span, enterD: end, letters: mk.letters };
+    };
+
+    // never leave an animator behind whose keyframes failed: it would hide the text for good
+    function dropIfBroken(A, warn, enter) {
+        var i, bad = false, tag = enter ? "enter keys" : "exit keys";
+        for (i = 0; i < warn.length; i++) if (String(warn[i]).indexOf(tag) === 0) bad = true;
+        if (bad) { try { var nm = A.name; A.remove(); warn.push(nm + " removed so the text stays visible"); } catch (e) { } }
+    }
+
+    // colour switch for one word (accent -> dark). at < 0 = the word is simply dark from the start
+    function addDarkWord(A, first, w, W, at, dur, warn, label) {
+        var sel = selOf(A, first ? 1 : 2), m;
         trySet(warn, "dark range", function () {
             sel.property("ADBE Text Percent Start").setValue(100 * w / W);
             sel.property("ADBE Text Percent End").setValue(100 * (w + 1) / W);
         });
         adv(sel, "ADBE Text Range Type2", 3, warn);
         adv(sel, "ADBE Text Selector Smoothness", 0, warn);
-        if (S.swNow) {
-            ws = S.unit === 1 ? mk.words[w].l0 : (S.unit === 2 ? w : 0);
-            ts = t0 + (T.st ? ws * S.stagger : 0) + S.swDelay;
+        try { sel.name = label; } catch (en) { }
+        if (at >= 0) {
             trySet(warn, "dark keys", function () {
                 m = advProp(sel, "ADBE Text Selector Max Amount");
-                key(m, t0, 0); key(m, ts, 0, 1, E_IN[1]); key(m, ts + S.swDur, 100, E_IN[2], 1);
+                key(m, at - 0.001 > 0 ? at - 0.001 : 0, 0); key(m, at, 0, 1, E_IN[1]); key(m, at + dur, 100, E_IN[2], 1);
             });
         }
-    }
-
-    // never leave an animator behind whose keyframes failed: it would hide the text for good
-    function dropIfBroken(A, warn, name) {
-        var i, bad = false;
-        for (i = 0; i < warn.length; i++) if (warn[i].indexOf(name === "TF Enter" ? "enter keys" : "exit keys") === 0) bad = true;
-        if (bad) { try { A.remove(); warn.push(name + " removed so the text stays visible"); } catch (e) { } }
     }
 
     function addAnimators(L, S, mk, t0, T, U, accMode, colors, kH) {
-        var lw = T.lw || 0, R = U - lw;
-        var warn = [], A, sel, i, W = Math.max(1, mk.words.length), flags = accentFlags(mk, accMode), bo = basedOn(S.unit);
-        var fwd = S.order !== 2, rnd = S.order === 3, aMin = -1, aMax = -1, anyDark = false, first = true, w, tx;
-        // gradient: accent A -> B across the accent span (selector Shape = Ramp Up)
-        for (i = 0; i < mk.words.length; i++) if (flags[i]) { if (aMin < 0) aMin = mk.words[i].c0; aMax = mk.words[i].c1; }
-        if (S.gradient && aMin >= 0 && aMax > aMin) {
-            A = newAnimator(L, "TF Gradient");
+        var warn = [], A, sel, i, j, W = Math.max(1, mk.words.length), flags = accentFlags(mk, accMode), bo = basedOn(S.unit), P = T.P;
+        var fwd = S.order !== 2, rnd = S.order === 3, first = true, w, tx, run, runs = [], at, sw;
+        function wordName(w2) { return "word " + (w2 + 1); }
+        // 1. colour: accent gradient on every run of accent words (selector Shape = Ramp Up)
+        for (i = 0; i < mk.words.length; i++) {
+            if (!flags[i]) continue;
+            if (runs.length && runs[runs.length - 1].w1 === i - 1) { runs[runs.length - 1].w1 = i; runs[runs.length - 1].c1 = mk.words[i].c1; }
+            else runs.push({ w0: i, w1: i, c0: mk.words[i].c0, c1: mk.words[i].c1 });
+        }
+        if (S.gradient && runs.length) {
+            A = newAnimator(L, "TF Colour - accent gradient (" + shortCol(colors.a) + " to " + shortCol(colors.b) + ")");
             animProps(A, [["ADBE Text Fill Color", colors.b.slice(0, 3)]], warn);
-            sel = selOf(A, 1);
-            trySet(warn, "gradient range", function () {
-                sel.property("ADBE Text Percent Start").setValue(100 * aMin / Math.max(1, mk.nch));
-                sel.property("ADBE Text Percent End").setValue(100 * (aMax + 1) / Math.max(1, mk.nch));
-            });
-            adv(sel, "ADBE Text Range Type2", 1, warn);
-            adv(sel, "ADBE Text Range Shape", 2, warn);
+            for (j = 0; j < runs.length; j++) {
+                run = runs[j]; sel = selOf(A, j === 0 ? 1 : 2);
+                (function (sel, run) {
+                    trySet(warn, "gradient range", function () {
+                        sel.property("ADBE Text Percent Start").setValue(100 * run.c0 / Math.max(1, mk.nch));
+                        sel.property("ADBE Text Percent End").setValue(100 * (run.c1 + 1) / Math.max(1, mk.nch));
+                    });
+                    adv(sel, "ADBE Text Range Type2", 1, warn);
+                    adv(sel, "ADBE Text Range Shape", 2, warn);
+                    try { sel.name = "accent words " + (run.w0 + 1) + (run.w1 > run.w0 ? "-" + (run.w1 + 1) : ""); } catch (en) { }
+                })(sel, run);
+            }
         }
-        // colour switch: every non-accent word turns dark
-        for (i = 0; i < mk.words.length; i++) if (!flags[i]) anyDark = true;
-        if (anyDark) {
-            A = newAnimator(L, "TF Dark");
+        // 2. colour: non-accent words are dark; with a switch time they start accent and turn dark
+        sw = false;
+        for (i = 0; i < mk.words.length; i++) if (!flags[i] || (P && P.sw[i] >= 0)) sw = true;
+        if (sw) {
+            A = newAnimator(L, "TF Colour - turns dark (" + shortCol(colors.dark) + ")");
             animProps(A, [["ADBE Text Fill Color", colors.dark.slice(0, 3)]], warn);
-            for (w = 0; w < mk.words.length; w++) { if (flags[w]) continue; addDarkWord(A, first, mk, w, W, S, t0, T, warn); first = false; }
+            for (w = 0; w < mk.words.length; w++) {
+                if (flags[w] && !(P && P.sw[w] >= 0)) continue;
+                at = -1;
+                if (P && P.sw[w] >= 0) at = t0 + P.sw[w];
+                else if (S.swNow) at = t0 + wordStart(S, mk, T, w) + S.swDelay;
+                addDarkWord(A, first, w, W, at, S.swDur, warn, "dark: " + wordName(w));
+                first = false;
+            }
         }
-        // lead: the first word is thrown in big and blurred, the rest then types
-        if (lw > 0) {
-            A = newAnimator(L, "TF Enter");
+        // 3. throw-in of the lead word(s): big + blurred, then it resolves
+        if (P && P.lead.length) {
+            A = newAnimator(L, "TF Enter - lead word throw-in (scale " + Math.round(S.leadScale) + "%, blur " + Math.round(S.leadBlur) + ")");
             animProps(A, [["ADBE Text Opacity", 0], ["ADBE Text Scale 3D", [S.leadScale, S.leadScale, S.leadScale]],
                 ["ADBE Text Blur", [S.leadBlur * kH, S.leadBlur * kH]]], warn);
-            sel = selOf(A, 1);
-            trySet(warn, "enter keys", function () {
-                sel.property("ADBE Text Percent Start").setValue(0);
-                sel.property("ADBE Text Percent End").setValue(100 * lw / U);
-                adv(sel, "ADBE Text Range Type2", 2, warn);
-                adv(sel, "ADBE Text Selector Smoothness", 0, warn);
-                amountKeys(sel, t0, Math.max(0.02, S.leadRamp), true);
-            });
-            dropIfBroken(A, warn, "TF Enter");
+            eventKeys(A, P.lead, 2, mk.letters, t0, true, warn, function (ev, k) { return "lead " + (k + 1); });
+            dropIfBroken(A, warn, true);
         }
-        // enter: blur / slide / scale ease in over the ramp; opacity can snap in much faster (fadeIn)
-        function enterAnimator(props, dur) {
-            var A2 = newAnimator(L, "TF Enter"), sl;
+        // 4. entrance: blur / slide / scale ease in over the ramp; opacity can snap in much faster (fadeIn)
+        function enterAnimator(name, props, dur) {
+            var A2 = newAnimator(L, name), sl, evs;
             animProps(A2, props, warn);
             sl = selOf(A2, 1);
-            adv(sl, "ADBE Text Range Type2", bo, warn);
-            if ((T.st || lw > 0) && T.pu) {
-                perUnitKeys(A2, bo, R + lw, TF.unitRanks(R, S.order, 1), t0 + T.leadD, T.st ? S.stagger : 0, dur, true, warn, lw);
+            if (P) {
+                evs = P.evs;
+                if (dur !== S.ramp) { evs = []; for (j = 0; j < P.evs.length; j++) evs.push({ a: P.evs[j].a, b: P.evs[j].b, t: P.evs[j].t, d: Math.min(dur, P.evs[j].d) }); }
+                eventKeys(A2, evs, 2, mk.letters, t0, true, warn, function (ev, k) { return "letters " + (ev.a + 1) + (ev.b > ev.a ? "-" + (ev.b + 1) : ""); });
+            } else if (T.st && T.pu) {
+                eventKeys(A2, unitEvents(U, TF.unitRanks(U, S.order, 1), S.stagger, dur), bo, U, t0, true, warn, function (ev, k) { return unitName(S.unit) + " " + (ev.a + 1); });
             } else if (T.st) {
+                adv(sl, "ADBE Text Range Type2", bo, warn);
                 adv(sl, "ADBE Text Selector Smoothness", clamp(100 * dur / S.stagger / 4, 20, 60), warn);
                 if (rnd) { adv(sl, "ADBE Text Randomize Order", 1, warn); adv(sl, "ADBE Text Random Seed", 1, warn); }
                 trySet(warn, "enter keys", function () { offsetKeys(sl, t0, T.enterD, U, fwd, true); });
             } else {
+                adv(sl, "ADBE Text Range Type2", bo, warn);
+                try { sl.name = "whole phrase"; } catch (en) { }
                 trySet(warn, "enter keys", function () { amountKeys(sl, t0, dur, true); });
             }
-            dropIfBroken(A2, warn, "TF Enter");
+            dropIfBroken(A2, warn, true);
         }
         var rampD = Math.max(0.02, S.ramp), fastOp = S.fadeIn > 0 && S.fadeIn < rampD - 0.01;
+        var moveProps = [["ADBE Text Position 3D", [S.inX * kH, S.inRise * kH, 0]], ["ADBE Text Scale 3D", [S.inScale, S.inScale, S.inScale]],
+            ["ADBE Text Blur", [S.inBlurX * kH, S.inBlurY * kH]]];
+        var moveName = "TF Enter - blur " + Math.round(S.inBlurX) + "/" + Math.round(S.inBlurY) + (S.inRise || S.inX ? ", slide" : "") + (S.inScale !== 100 ? ", scale" : "") + " (" + (P ? "per-word plan" : unitName(S.unit)) + ")";
         if (fastOp) {
-            enterAnimator([["ADBE Text Opacity", 0]], Math.max(0.02, S.fadeIn));
-            enterAnimator([["ADBE Text Position 3D", [S.inX * kH, S.inRise * kH, 0]], ["ADBE Text Scale 3D", [S.inScale, S.inScale, S.inScale]],
-                ["ADBE Text Blur", [S.inBlurX * kH, S.inBlurY * kH]]], rampD);
+            enterAnimator("TF Enter - opacity snap (" + S.fadeIn.toFixed(2) + " s)", [["ADBE Text Opacity", 0]], Math.max(0.02, S.fadeIn));
+            enterAnimator(moveName, moveProps, rampD);
         } else {
-            enterAnimator([["ADBE Text Opacity", 0], ["ADBE Text Position 3D", [S.inX * kH, S.inRise * kH, 0]],
-                ["ADBE Text Scale 3D", [S.inScale, S.inScale, S.inScale]], ["ADBE Text Blur", [S.inBlurX * kH, S.inBlurY * kH]]], rampD);
+            enterAnimator("TF Enter - fade + " + moveName.replace("TF Enter - ", ""), [["ADBE Text Opacity", 0]].concat(moveProps), rampD);
         }
-        // exit
-        A = newAnimator(L, "TF Exit");
-        animProps(A, [["ADBE Text Opacity", 0], ["ADBE Text Position 3D", [0, -S.outRise * kH, 0]],
+        // 5. exit: blur + fade (+ slide) out
+        A = newAnimator(L, "TF Exit - blur " + Math.round(S.outBlurX) + "/" + Math.round(S.outBlurY) + " + fade (" + S.exitDur.toFixed(2) + " s)");
+        animProps(A, [["ADBE Text Opacity", 0], ["ADBE Text Position 3D", [S.outX * kH, -S.outRise * kH, 0]],
             ["ADBE Text Scale 3D", [S.outScale, S.outScale, S.outScale]], ["ADBE Text Blur", [S.outBlurX * kH, S.outBlurY * kH]]], warn);
         sel = selOf(A, 1);
-        adv(sel, "ADBE Text Range Type2", bo, warn);
         tx = t0 + T.life - T.exitD;
-        if (T.es && T.pu) {
-            perUnitKeys(A, bo, U, TF.unitRanks(U, S.order, 2), tx, S.exitStagger, Math.max(0.02, S.exitDur), false, warn);
-        } else if (T.es) {
+        if (T.es && T.pu && !P) {
+            eventKeys(A, unitEvents(U, TF.unitRanks(U, S.order, 2), S.exitStagger, Math.max(0.02, S.exitDur)), bo, U, tx, false, warn, function (ev, k) { return unitName(S.unit) + " " + (ev.a + 1); });
+        } else if (T.es && !P) {
+            adv(sel, "ADBE Text Range Type2", bo, warn);
             adv(sel, "ADBE Text Selector Smoothness", 50, warn);
             if (rnd) { adv(sel, "ADBE Text Randomize Order", 1, warn); adv(sel, "ADBE Text Random Seed", 2, warn); }
             trySet(warn, "exit keys", function () { offsetKeys(sel, tx, T.exitD, U, fwd, false); });
         } else {
+            adv(sel, "ADBE Text Range Type2", 1, warn);
+            try { sel.name = "whole phrase"; } catch (en) { }
             trySet(warn, "exit keys", function () { amountKeys(sel, tx, T.exitD, false); });
         }
-        dropIfBroken(A, warn, "TF Exit");
+        dropIfBroken(A, warn, false);
         return warn;
+    }
+    function unitName(u) { return u === 1 ? "letter" : (u === 2 ? "word" : (u === 3 ? "line" : "phrase")); }
+    function hex2(v) { var h = Math.round(clamp(v, 0, 1) * 255).toString(16); return h.length < 2 ? "0" + h : h; }
+    function shortCol(c) { return "#" + hex2(c[0]) + hex2(c[1]) + hex2(c[2]); }
+    // when word w starts to appear (for the accent -> dark switch of looks without a word plan)
+    function wordStart(S, mk, T, w) {
+        var ws = S.unit === 1 ? mk.words[w].l0 : (S.unit === 2 ? w : 0);
+        return T.st ? ws * S.stagger : 0;
     }
 
     // Sanity check straight from AE: at mid-hold no animator may still hide the text.
@@ -404,9 +470,9 @@
             an = L.property("ADBE Text Properties").property("ADBE Text Animators");
             for (i = 1; i <= an.numProperties; i++) {
                 A = an.property(i);
-                if (A.name !== "TF Enter" && A.name !== "TF Exit") continue;
+                if (A.name.indexOf("TF Enter") !== 0 && A.name.indexOf("TF Exit") !== 0) continue;
                 sels = A.property("ADBE Text Selectors");
-                st = (A.name === "TF Enter") ? T.st : T.es;
+                st = (A.name.indexOf("TF Enter") === 0) ? T.st : T.es;
                 for (k = 1; k <= sels.numProperties; k++) {
                     sel = sels.property(k);
                     m = advProp(sel, "ADBE Text Selector Max Amount").valueAtTime(th, false);
@@ -526,7 +592,7 @@
 
     TF.buildPhrase = function (comp, raw, S, o, start) {
         var mk = TF.parseMarkup(raw), kH = comp.height / 1080, accMode = o.accentMode || S.accent;
-        var U = unitCount(mk, S.unit), lw = U <= 24 ? leadLetters(S, mk) : 0, T = TF.timing(S, U, lw), L, warn;
+        var U = unitCount(mk, S.unit), P = TF.plan(S, mk), T = TF.timing(S, U, P), L, warn;
         L = makeTextLayer(comp, mk.text, o, (o.size || 90) * S.size);
         L.startTime = 0;
         L.inPoint = start; L.outPoint = start + T.life;
@@ -571,25 +637,32 @@
 
     // re-style existing text layers
     TF.convertLayer = function (comp, L, S, o) {
-        var txt = String(L.property("ADBE Text Properties").property("ADBE Text Document").value.text), mk = TF.parseMarkup(txt), U = unitCount(mk, S.unit), lw = U <= 24 ? leadLetters(S, mk) : 0, T = TF.timing(S, U, lw), kH = comp.height / 1080, warn, t0 = L.inPoint;
+        var txt = String(L.property("ADBE Text Properties").property("ADBE Text Document").value.text), mk = TF.parseMarkup(txt), U = unitCount(mk, S.unit), P = TF.plan(S, mk), T = TF.timing(S, U, P), kH = comp.height / 1080, warn, t0 = L.inPoint;
         cleanLayer(L);
         if (L.outPoint - L.inPoint < T.life) L.outPoint = L.inPoint + T.life;
-        else T = TF.timing(copy2(S, { hold: L.outPoint - L.inPoint - T.enterD - T.exitD }), U, lw);
+        else { T = TF.timing(copy2(S, { hold: L.outPoint - L.inPoint - T.enterD - T.exitD }), U, P); }
         warn = addAnimators(L, S, mk, t0, T, U, o.accentMode || S.accent, o.colors, kH);
         trySet(warn, "motion", function () { motion(comp, L, S, t0, T, kH, !!S.depth); });
         return warn.concat(verifyLayer(L, T, t0));
     };
 
     // preset + panel tweaks -> final look
+    // speed slider also stretches the per-word plan: every number in it is a time in seconds
+    function scalePlan(str, sp) {
+        if (!str || sp === 1) return str || "";
+        return String(str).replace(/[\d.]+/g, function (n) { var v = parseFloat(n) / sp; return String(Math.round(v * 1000) / 1000); });
+    }
     TF.fromBase = function (base, tw) {
         var S = copy(base), t = tw || {}, sp = t.speed || 1, f = (t.throwK === undefined) ? 1 : t.throwK, bk = (t.blurK === undefined) ? 1 : t.blurK;
         S.stagger = base.stagger / sp; S.ramp = base.ramp / sp; S.exitDur = base.exitDur / sp; S.exitStagger = base.exitStagger / sp;
+        S.leadRamp = base.leadRamp / sp; S.plan = scalePlan(base.plan, sp);
         S.swDelay = base.swDelay / sp; S.swDur = base.swDur / sp; S.layerIn = base.layerIn / sp; S.layerOut = base.layerOut / sp;
         S.startScale = 100 + (base.startScale - 100) * f;
         S.endScale = Math.max(8, 100 + (base.endScale - 100) * f);
         S.exitScale = Math.max(5, 100 + (base.exitScale - 100) * f);
         S.inBlurX = base.inBlurX * bk; S.inBlurY = base.inBlurY * bk; S.outBlurX = base.outBlurX * bk; S.outBlurY = base.outBlurY * bk;
         if (t.hold !== undefined && t.hold !== null) S.hold = t.hold;
+        if (t.plan !== undefined && t.plan !== null) S.plan = scalePlan(t.plan, sp);
         if (t.unit) S.unit = t.unit;
         if (t.dir) S.dir = t.dir;
         if (t.tilt !== undefined && t.tilt !== null) S.tilt = t.tilt;
@@ -637,7 +710,7 @@
         function row(parent) { var g = parent.add("group"); g.orientation = "row"; g.alignChildren = ["left", "center"]; g.spacing = 5; return g; }
         function refresh() { try { ui.cv.notify("onDraw"); ui.cv.hide(); ui.cv.show(); } catch (e) { } }
 
-        ui.text = win.add("edittext", undefined, "@rise Ever bought {something}\n@throw then found it\n@tlead $500 cheaper a week {later?}\n@whisper We've all been there.", { multiline: true, scrollable: true });
+        ui.text = win.add("edittext", undefined, "@rise Ever bought {something}\n@throw then found it\n@tlead {$500} cheaper a week {later?}\n@soft we've all {been there.}", { multiline: true, scrollable: true });
         ui.text.preferredSize = [300, 64];
 
         for (i = 0; i < presets.length; i++) names.push(presets[i].name);
@@ -694,6 +767,10 @@
             b.onDraw = function () { try { var gr = this.graphics; gr.newPath(); gr.rectPath(0, 0, 26, 18); gr.fillPath(gr.newBrush(gr.BrushType.SOLID_COLOR, colors.bg)); } catch (e) { } };
             b.onClick = function () { var v = $.colorPicker(rgbInt(colors.bg)); if (v >= 0) { colors.bg = intRGB(v); try { b.notify("onDraw"); b.hide(); b.show(); } catch (e) { } } };
         })();
+        var pr = row(P); pr.add("statictext", undefined, "Word timing");
+        ui.plan = pr.add("edittext", undefined, ""); ui.plan.preferredSize = [200, 22];
+        ui.plan.helpTip = "One entry per word. L = throw-in, T = typed letters, W = whole word; a number = start time in s; /x = letter interval or fade time; sx = turns dark at x s. Example: L0s0.95 T0.4/0.055 W1.1/0.15";
+        ui.plan.onChange = function () { refresh(); };
         var br = row(P);
         ui.save = br.add("button", undefined, "Save look"); ui.test = br.add("button", undefined, "Self-test");
         ui.more.onClick = function () {
@@ -710,7 +787,7 @@
         function tweaks() {
             return { speed: ui.speed.s.value / 100, throwK: ui.throwK.s.value / 100, blurK: ui.blurK.s.value / 100, tilt: Math.round(ui.tilt.s.value),
                 hold: Math.round(ui.hold.s.value) / 10, unit: (ui.unit.selection ? ui.unit.selection.index : 1) + 1, dir: (ui.dir.selection ? ui.dir.selection.index : 0) + 1,
-                accent: accentMode(), depth: ui.depth.value };
+                accent: accentMode(), depth: ui.depth.value, plan: ui.plan.text };
         }
         function opts() {
             var o = defaultOpts();
@@ -726,7 +803,7 @@
         }
 
         function drawPreview() {
-            var g = ui.cv.graphics, w = ui.cv.size.width, h = ui.cv.size.height, S = look(), mk = sample(), U = unitCount(mk, S.unit), lw = U <= 24 ? leadLetters(S, mk) : 0, c = TF.curve(S, U, 9, lw), T = c.T;
+            var g = ui.cv.graphics, w = ui.cv.size.width, h = ui.cv.size.height, S = look(), mk = sample(), U = unitCount(mk, S.unit), c = TF.curve(S, U, 9, TF.plan(S, mk)), T = c.T;
             var x0 = 10, x1 = w - 10, topH = 70, rows = c.units.length, rh = Math.max(3, Math.min(10, (topH - 8) / rows - 1)), i, y, u, k;
             var base0 = topH + 8, ch = h - base0 - 16, smax = 100, smin = 100, ym = 0, dk = colors.dark;
             function X(t) { return x0 + (x1 - x0) * t / T.life; }
@@ -765,7 +842,7 @@
             ui.unit.selection = p.unit - 1; ui.dir.selection = p.dir - 1;
             ui.acc.selection = p.accent === "all" ? 1 : (p.accent === "none" ? 2 : 0);
             ui.speed.set(100); ui.throwK.set(100); ui.blurK.set(100); ui.tilt.set(p.tilt); ui.hold.set(Math.round(p.hold * 10));
-            ui.depth.value = !!p.depth;
+            ui.depth.value = !!p.depth; ui.plan.text = p.plan || "";
             refresh();
         }
         ui.preset.onChange = function () { if (ui.preset.selection) loadBase(presets[ui.preset.selection.index]); };
