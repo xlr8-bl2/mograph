@@ -1,5 +1,5 @@
 /*
- TextFlow 3.3 - one-click kinetic text for After Effects 2020 (v17.0)+
+ TextFlow 3.4 - one-click kinetic text for After Effects 2020 (v17.0)+
  Install: copy to  Scripts/ScriptUI Panels/TextFlow.jsx  -> Window > TextFlow.jsx
 
  1. Type your text - one line = one text layer.
@@ -18,8 +18,8 @@
  YOUR COLOURS: click a swatch to change Main / Gradient end / Dark / Background (remembered).
  More + : word-timing text (L throw-in / T typed / W whole word), save your own looks, self-test.
  Words: lines longer than this are cut into several layers (fast pacing). Every phrase is centred on one shared
- baseline; after landing every phrase breathes (shrinks) at the same measured rate, so text is never frozen and sizes
- always match; & phrases sit side by side at the same size; 0.05 s hand-over between phrases; the last one holds longer.
+ baseline. Motion is exactly the 3.1 motion (each look's own drift and scale). & phrases sit side by side at the
+ same size, measured so they can never overlap.
  Plain ES3 ExtendScript, panel drawing + keyframes only - light enough for slow machines.
 */
 (function (thisObj) {
@@ -55,7 +55,7 @@
         swNow: 0, swDelay: 0.15, swDur: 0.32, gradient: 1, accent: "marked",
         layerIn: 0.01, layerOut: 0.17, startScale: 100, endScale: 100, exitScale: 100,
         dir: 1, drift: 0, tilt: 0, hold: 0.5, size: 1, settle: 0, depth: 0,
-        lead: 0, leadScale: 135, leadBlur: 22, leadRamp: 0.13, fadeIn: 0, wordBlur: 20, wordX: 0, plan: "", grow: 0, swAll: 0, push: 0, breathe: 25, breatheMax: 16
+        lead: 0, leadScale: 135, leadBlur: 22, leadRamp: 0.13, fadeIn: 0, wordBlur: 20, wordX: 0, plan: "", grow: 0, swAll: 0, push: 0, breathe: 0, breatheMax: 16
     };
     // ------------------------------------------------------------- the building blocks
     // A look = ARRIVE + LEAVE + COLOUR (+ optional timing tweaks). Pick one of each, or pick a ready-made VIDEO LOOK.
@@ -72,8 +72,8 @@
     ];
     var LEAVE = [
         { key: "fade", name: "Fade", p: { exitDur: 0.2, outBlurX: 8, outBlurY: 8, layerOut: 0.2 } },
-        { key: "smear", name: "Smear", p: { exitDur: 0.15, outBlurX: 40, outBlurY: 6, exitScale: 72, layerOut: 0.4 } },
-        { key: "throw", name: "Throw away", tag: "Throw", p: { exitDur: 0.15, outBlurX: 30, outBlurY: 22, exitScale: 46, layerOut: 0.22, dir: 2, drift: 36, depth: 1 } },
+        { key: "smear", name: "Smear", p: { exitDur: 0.15, outBlurX: 40, outBlurY: 6, endScale: 86, exitScale: 72, layerOut: 0.4 } },
+        { key: "throw", name: "Throw away", tag: "Throw", p: { exitDur: 0.15, outBlurX: 30, outBlurY: 22, endScale: 89, exitScale: 46, layerOut: 0.22, dir: 2, drift: 36, depth: 1 } },
         { key: "slidel", name: "Slide left", tag: "Left", p: { exitDur: 0.2, outX: -140, outBlurX: 50, outBlurY: 0, layerOut: 0.2 } },
         { key: "slider", name: "Slide right", tag: "Right", p: { exitDur: 0.2, outX: 140, outBlurX: 50, outBlurY: 0, layerOut: 0.2 } },
         { key: "drop", name: "Drop away", tag: "Drop", p: { exitDur: 0.28, outX: 60, outRise: -40, outBlurX: 40, outBlurY: 20, layerOut: 0.28 } }
@@ -89,17 +89,17 @@
     // ready-made looks = the four phrases of the video. ({word} marks a blue word)
     var LOOKS = [
         { key: "rise", name: "1  Ever bought something", arrive: "rise", leave: "smear", colour: "wave",
-          over: { hold: 0.28, layerIn: 0.01, swDelay: 0.13, swDur: 0.18, exitScale: 70, exitDur: 0.17, layerOut: 0.3, outBlurX: 34, outBlurY: 8 } },
+          over: { hold: 0.28, layerIn: 0.01, swDelay: 0.13, swDur: 0.18, endScale: 86, exitScale: 70, exitDur: 0.17, layerOut: 0.3, outBlurX: 34, outBlurY: 8 } },
         { key: "throw", name: "2  then found it", arrive: "throw", leave: "throw", colour: "gradient", over: { hold: 0.83 } },
         { key: "tlead", name: "3  $500 cheaper a week later?", arrive: "type", leave: "smear", colour: "marked",
           over: { grow: 1, lead: 1, leadScale: 150, leadBlur: 22, leadRamp: 0.16, wordBlur: 22, plan: "L0.02s0.95 T0.42/0.055 T1.0/0.055 W1.12/0.15 W1.27/0.18", wordX: 60, swDur: 0.08,
-                  layerIn: 0.01, hold: 0.4, layerOut: 0.5, exitScale: 72, exitDur: 0.15 } },
+                  layerIn: 0.01, hold: 0.4, layerOut: 0.5, endScale: 82, exitScale: 72, exitDur: 0.15 } },
         // measured on "we've all" (frame tracking, cubic fit within 4 px): each word rises ~1.4x the font size from below,
         // position eases out over ~0.45 s, opacity in ~0.25 s, more vertical than horizontal blur, next word 0.26 s later, no sideways move
         { key: "soft", name: "4  we've all", arrive: "soft", leave: "fade", colour: "dark",
-          over: { hold: 0.9, layerIn: 0.01, stagger: 0.26, ramp: 0.45, fadeIn: 0.3, inRise: 125, inX: 0, inBlurX: 12, inBlurY: 26, exitScale: 90 } },
+          over: { hold: 1.75, layerIn: 0.01, stagger: 0.26, ramp: 0.45, fadeIn: 0.3, inRise: 125, inX: 0, inBlurX: 12, inBlurY: 26, endScale: 94, exitScale: 90 } },
         // slides in fast from the right; after a & it sits beside the phrase before it (both re-centred as a pair)
-        { key: "push", name: "5  been there.", arrive: "slider", leave: "fade", colour: "blue", over: { stagger: 0.07, ramp: 0.13, inX: 170, inBlurX: 40, inBlurY: 0, layerIn: 0.01 } }
+        { key: "push", name: "5  been there.", arrive: "slider", leave: "fade", colour: "blue", over: { stagger: 0.07, ramp: 0.13, inX: 170, inBlurX: 40, inBlurY: 0, layerIn: 0.01, endScale: 104 } }
     ];
     var USERLOOKS = [];
     // letters only, lower case: the key a saved look is typed with
@@ -262,17 +262,16 @@
     };
     TF.layerAt = function (S, T, t) {
         var x, s, y, zs, zb, zc, gl, z, E = TF.endScaleOf(S, T), X = TF.exitScaleOf(S, T);
-        y = t <= T.tB ? 0 : clamp((t - T.tB) / Math.max(0.001, T.life - T.tB), 0, 1);   // drift only during the exit
         if (!T.settle) {
-            if (t <= T.tB) { x = ease3(t / Math.max(0.001, T.tB)); s = S.startScale + (E - S.startScale) * x; }
-            else { x = (t - T.tB) / Math.max(0.001, T.outD); x = clamp(x, 0, 1); s = E + (X - E) * x * x; }
+            if (t <= T.tB) { x = ease3(t / Math.max(0.001, T.tB)); s = S.startScale + (E - S.startScale) * x; y = (S.startScale - s) / ((S.startScale - E) || 1); }
+            else { x = (t - T.tB) / Math.max(0.001, T.outD); x = clamp(x, 0, 1); s = E + (X - E) * x * x; y = (S.startScale - s) / ((S.startScale - E) || 1); }
         } else {   // settle: the fitted throw profile, evaluated in z (= 100/scale - 1) like the keyframes
             zs = 100 / S.startScale - 1; zb = 100 / E - 1; zc = 100 / X - 1;
             gl = zb / Math.max(0.001, T.tB - T.tA);
             if (t < T.tA) z = bezAt(0, zs, ((0 - zs) / T.tA) * 7.5, 0.10, T.tA, 0, gl, 0.08, t);
             else if (t <= T.tB) z = gl * (t - T.tA);
             else z = bezAt(T.tB, zb, gl, 0.4, T.life, zc, 11.8 * (zc - zb) / Math.max(0.001, T.outD), 0.07, Math.min(t, T.life));
-            s = 100 / (1 + z);
+            s = 100 / (1 + z); y = zb !== 0 ? z / zb : 0;
         }
         return { s: s, y: y };
     };
@@ -662,15 +661,20 @@
         var is3 = L.threeDLayer;
         function zOf(s) { return zm * (100 / s - 1); }
         function sv(s) { return is3 ? [s, s, s] : [s, s]; }
+        function frac(s, legacy) {
+            var a, b;
+            if (!moves) return legacy;
+            a = depth ? zOf(S.startScale) : S.startScale; b = depth ? zOf(endS) : endS;
+            return ((depth ? zOf(s) : s) - a) / ((b - a) || 1);
+        }
         function pv(fr, s) {
             var p = [cx + dv[0] * fr, cy + dv[1] * fr];
             if (is3) p.push(depth ? z0 + zOf(s) : z0);
             return p;
         }
         // key table: time, scale, legacy drift fraction
-        // third column: how far the layer has drifted - nothing until the exit starts, so the baseline holds while you read
-        ks = settle ? [[t0, S.startScale, 0], [tA, 100, 0], [tB, endS, 0], [tC, exitS, 1]]
-                    : [[t0, S.startScale, 0], [tB, endS, 0], [tC, exitS, 1]];
+        ks = settle ? [[t0, S.startScale, 0], [tA, 100, 0], [tB, endS, 1], [tC, exitS, 1.12]]
+                    : [[t0, S.startScale, 0], [tB, endS, 1], [tC, exitS, 1.12]];
         function apply(prop, vals) {
             var n = ks.length, i, idx, spd = [], sp, spatial = false;
             for (i = 0; i < n; i++) prop.setValueAtTime(ks[i][0], vals[i]);
@@ -711,7 +715,7 @@
         }
         function valsFor(fn) { var r = [], i; for (i = 0; i < ks.length; i++) r.push(fn(i)); return r; }
         if (moves && !depth) apply(sc, valsFor(function (i) { return sv(ks[i][1]); }));
-        if (drifts || (moves && depth)) apply(pos, valsFor(function (i) { return pv(drifts ? ks[i][2] : 0, ks[i][1]); }));
+        if (drifts || (moves && depth)) apply(pos, valsFor(function (i) { return pv(drifts ? frac(ks[i][1], ks[i][2]) : 0, ks[i][1]); }));
         if (tilt) {
             xr = tr.property("ADBE Rotate X");
             apply(xr, valsFor(function (i) { return (i === 0 || (settle && i === 1)) ? 0 : S.tilt * (i === ks.length - 1 ? 1.12 : 1); }));
@@ -885,7 +889,8 @@
     // A phrase that joins with & takes over the size of the phrase it sits beside, so the pair always matches.
     function matchScale(lead, J, t) {
         var a = lead.property("ADBE Transform Group").property("ADBE Scale"), b = J.property("ADBE Transform Group").property("ADBE Scale"), i, v, d, n = 0;
-        if (lead.threeDLayer || J.threeDLayer || a.numKeys === 0) return;
+        if (lead.threeDLayer || J.threeDLayer) return;
+        if (a.numKeys === 0) { clearKeys(b); b.setValue(fit(a.value)); return; }
         function fit(v) { var r = [v[0], v[1]]; if (b.value && b.value.length > 2) r.push(v[0]); return r; }
         clearKeys(b);
         b.setValueAtTime(t, fit(a.valueAtTime(t, false)));
@@ -928,7 +933,7 @@
                 need = 0;
                 for (j = i + 1; j < clean.length; j++) {
                     lj = lineS(clean[j]); if (!lj.pl.par) break;
-                    need = Math.max(need, lj.pl.delay + lifeOf(lj.S, lj.pl.text, Math.max(0.3, lj.S.hold)));
+                    need = Math.max(need, lj.pl.delay + lifeOf(lj.S, lj.pl.text, 0));
                 }
                 own = lifeOf(S, pl.text);
                 if (need > own) S = copy2(S, { hold: S.hold + need - own });
@@ -943,7 +948,7 @@
             sz = (o.size || 90) * S.size;
             if (pl.par && !first && group.length) {
                 trySet(warns, "size", function () { matchScale(group[0], res.layer, start); });
-                trySet(warns, "layout", function () { layoutGroup(comp, group, res.layer, start, Math.max(0.08, res.T.enterD), sz * 0.28); });
+                trySet(warns, "layout", function () { layoutGroup(comp, group, res.layer, start, Math.max(0.06, S.ramp * 0.9), sz * 0.28); });
             }
             group.push(res.layer);
             layers.push(res.layer); warns = warns.concat(res.warnings);
@@ -997,7 +1002,7 @@
     // ------------------------------------------------------------- self test
     function defaultOpts() {
         return { font: "ArialMT", size: 90, tracking: -20, colors: { a: hexRGB("2563D8"), b: hexRGB("2BA6C0"), dark: hexRGB("26231F"), bg: hexRGB("EDE7DA") },
-            background: false, depth: false, extend: true, overlap: 0.05, accentMode: null, maxWords: 3, endHold: 1.0, tweak: {}, start: null };
+            background: false, depth: false, extend: true, overlap: 0.05, accentMode: null, maxWords: 3, endHold: 0, tweak: {}, start: null };
     }
     TF.selfTest = function () {
         var comp = app.project.items.addComp("TF_selftest_tmp", 1920, 1080, 1, 30, 60), rep = [], c, o, res, t0, ok = 0, i, an, nk, tot = 0, good, combos = [], lk = TF.looks(), a, l, nm;

@@ -27,7 +27,8 @@ ok(Math.abs(zoom/(zoom+z[0])*100-136)<1e-6,'starts near camera, 136% '+z[0]);
 ok(Math.abs(zoom/(zoom+z[1])*100-66)<1e-6,'recedes to 66%');
 ok(z[0]<z[1]&&z[1]<z[2],'z increases monotonically (moving away)');
 const ys=pos.keys.map(k=>k.v[1]);
-ok(ys[0]===540&&ys[1]===540&&Math.abs(ys[2]-(540-120))<1e-6,'drift only during the exit (baseline holds while readable): '+ys.map(v=>v.toFixed(1)));
+ok(ys[0]>ys[1]&&ys[1]>ys[2],'rises on Y throughout (3.1 motion): '+ys.map(v=>v.toFixed(1)));
+ok(Math.abs(ys[0]-540)<1e-6&&Math.abs(ys[1]-(540-120))<1e-6,'rise = drift px at far point');
 ok(pos.keys.every((k,i)=>i===0||k.t>pos.keys[i-1].t),'key times increase');
 ok(Math.abs(pos.keys[0].t-1)<1e-9&&Math.abs(pos.keys[2].t-(1+r.T.life))<1e-9,'keys span layer life');
 ok(L.outPoint-L.inPoint===r.T.life,'layer length = life');
@@ -77,8 +78,7 @@ const r6=TF.buildPhrase(comp,'then found it',St,o,0);ok(r6.warnings.length===0,'
 const p6=r6.layer.property('ADBE Transform Group').property('ADBE Position');
 ok(p6.keys.length===4,'settle throw has 4 position keys');
 const sc6=p6.keys.map(k=>zoom/(zoom+k.v[2])*100);
-ok(Math.abs(sc6[0]-195)<1e-6&&Math.abs(sc6[1]-100)<1e-6&&Math.abs(sc6[2]-(100-25*(p6.keys[2].t-p6.keys[1].t)))<0.01&&sc6[3]<50,'195 > lands at 100 > breathes at 25 %/s > thrown away '+sc6.map(v=>v.toFixed(0)));
-ok(p6.keys[1].v[1]===p6.keys[2].v[1],'no drift while holding');
+ok(Math.abs(sc6[0]-195)<1e-6&&Math.abs(sc6[1]-100)<1e-6&&Math.abs(sc6[2]-89)<0.01&&sc6[3]<50,'195 > 100 > 89 > thrown away (3.1 motion) '+sc6.map(v=>v.toFixed(0)));
 ok(p6.keys[3].t-p6.keys[2].t<=0.23&&Math.abs(p6.keys[1].t-.48)<.02,'entrance lands at 0.48 s, exit window is short');
 ok(p6.interp&&p6.interp[2][1]==='L'&&p6.interp[3][0]==='L'&&p6.interp[3][1]==='B','glide segment is linear (A out, B in)');
 ok(Math.abs(p6.eases[4][0][2].speed)>1000&&p6.eases[4][0][2].influence<40,'exit arrives at speed with low influence');
@@ -127,7 +127,7 @@ const cL=TF.curve(Sl,22,9,P7);ok(cL.units.length===5&&cL.units[0].in1<=Sl.leadRa
  const nms=rr.layer.property('ADBE Text Properties').property('ADBE Text Animators').kids.map(a=>a.name);ok(nms.every(n=>/^TF (Enter|Exit|Colour) - /.test(n)),k+' labels '+nms.join(' | '));
  console.log(k+': life '+rr.T.life.toFixed(2)+' s  animators: '+nms.join(' | '));});
 const lifeOf=k=>TF.buildPhrase(comp,{rise:'Ever bought {something}',throw:'then found it',tlead:'{$500} cheaper a week {later?}',soft:"we've all"}[k],P(k),o,0).T.life;
-ok(Math.abs(lifeOf('rise')-0.8)<0.06&&Math.abs(lifeOf('throw')-1.13)<0.05&&Math.abs(lifeOf('tlead')-2.0)<0.08&&lifeOf('soft')<2,'phrase lengths: video timing, fast lift (0.8 / 1.13 / 2.0 / <2 s): '+['rise','throw','tlead','soft'].map(lifeOf).map(x=>x.toFixed(2)).join(' / '));
+ok(Math.abs(lifeOf('rise')-0.8)<0.06&&Math.abs(lifeOf('throw')-1.13)<0.05&&Math.abs(lifeOf('tlead')-2.0)<0.08&&Math.abs(lifeOf('soft')-2.7)<0.12,'phrase lengths match the video (0.8 / 1.13 / 2.0 / 2.7 s): '+['rise','throw','tlead','soft'].map(lifeOf).map(x=>x.toFixed(2)).join(' / '));
 const f2=TF.fromBase(P3=TF.presets().filter(p=>p.key==='tlead')[0],{speed:2});ok(f2.plan==='L0.01s0.475 T0.21/0.028 T0.5/0.028 W0.56/0.075 W0.635/0.09'.replace(/0\.028/g,'0.028')||f2.plan.indexOf('L0.01s0.475')===0,'speed slider stretches the word plan: '+f2.plan);
 // ---- chain syntax, grouped layers, preview state
 const pl1=TF.parseLine('&1.04 @soft:marked {been there.}');ok(pl1.par&&Math.abs(pl1.delay-1.04)<1e-9&&pl1.tok==='soft:marked'&&pl1.text==='{been there.}','parseLine');
@@ -212,14 +212,7 @@ const pn=TF.buildPhrase(comp,'then found it',St,o,0).layer.property('ADBE Transf
  const ay=sq.layers.map(l=>l.property('ADBE Transform Group').property('ADBE Anchor Point').value[1]);
  ok(ay.every(y=>Math.abs(y-ay[0])<1e-9),'every phrase on one baseline: '+ay.join(','));
   const sc=sq.layers.map(l=>l.property('ADBE Transform Group').property('ADBE Scale')).filter(p=>p.numKeys);
- // same size at the same time after landing: every phrase breathes at the same rate
- const S1=TF.compose({look:'rise'}),S2=TF.compose({arrive:'slider',leave:'smear',colour:'wave'}),S3=TF.compose({look:'throw'});
- const at=(S,dt)=>{const T=TF.timing(S,2,null);const land=T.settle?T.tA:0;return TF.layerAt(S,T,land+dt).s};
- ok(Math.abs(at(S1,0.2)-at(S2,0.2))<1.5&&Math.abs(at(S3,0.2)-at(S1,0.2))<6,'about the same breathing 0.2 s after landing: '+[S1,S2,S3].map(S=>at(S,0.2).toFixed(1)).join(' / '));
- ok(sc.every(p=>{const k=p.keys.map(x=>Array.isArray(x.v)?x.v[0]:x.v);return k.slice(1,-1).every(v=>v>=84&&v<=100)}),'holds stay within 84-100 % (breathing cap)');
- const last=sq.layers[3],T3=TF.timing(TF.compose({look:'throw'}),1,null);
- ok(last.outPoint-last.inPoint>T3.life+0.1,'the last phrase holds longer '+(last.outPoint-last.inPoint).toFixed(2)+' vs '+T3.life.toFixed(2));
- ok(TF.compose({look:'rise'}).endScale===100&&TF.compose({look:'tlead'}).endScale===100&&TF.compose({look:'soft'}).endScale===100&&TF.compose({look:'push'}).endScale===100,'looks breathe uniformly instead of each having its own hold size');
+ ok(TF.compose({look:'rise'}).endScale===86&&TF.compose({look:'throw'}).endScale===89,'each look keeps its own 3.1 motion (rise 86 %, throw 89 %)');
 }
 
 // ---- smooth + stable: breathing, no grow-back, & pairs share one size
@@ -228,7 +221,5 @@ const pn=TF.buildPhrase(comp,'then found it',St,o,0).layer.property('ADBE Transf
  const r=TF.buildSequence(c8,['@slideup>fade:dark continues to grow','&0.45 @push every year.'],{look:'rise'},o8);ok(r.warnings.length===0,'pair builds '+r.warnings);
  const s=l=>l.property('ADBE Transform Group').property('ADBE Scale');
  ok([0.5,0.8,1.2,1.5].every(t=>Math.abs(s(r.layers[0]).valueAtTime(t)[0]-s(r.layers[1]).valueAtTime(t)[0])<1e-6),'& pair: both phrases are the same size at every moment');
- const k=s(r.layers[0]).keys.map(x=>x.v[0]);ok(k.every((v,i)=>i===0||v<=k[i-1]+1e-9),'breathing never grows back on the way out: '+k.map(v=>v.toFixed(0)).join('>'));
- ok(k[1]<100,'it keeps moving while it holds (not frozen at 100 %)');
 }
 console.log(pass+' passed, '+fail+' failed');process.exit(fail?1:0);
