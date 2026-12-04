@@ -1,23 +1,37 @@
-/*  Growth_Arrow.jsx  -  the "bar chart + rising arrow" icon as shape layers with keyframes.
+/*  Growth_Arrow.jsx  -  the "bar chart + rising arrow" icon, lit up, in a rounded box with a sparkling edge light.
     Run: File > Scripts > Run Script File...  (After Effects 2020+)
     Every keyframe is LINEAR on purpose: select them and ease them your way (F9, or the Graph Editor).
 
-    Geometry is measured from the reference icon (in its own pixels, y going down):
-      - zigzag of 45-degree strokes ending in an open (two-stroke) arrow head, sharp corners
-      - six bars, 7 wide with 3 gaps, standing on the line's baseline; their tops are cut
-        parallel to the line, leaving a thin white gap (the first bar is only a sliver)
-
-    New comp "Growth Arrow":
+    Main comp "Growth Arrow":
+      Sparkles          twinkling 4-point stars trailing the edge light (all by expression - no keys)
+      Edge Light        white core of the light on the box edge.  YOUR KEYS: Trim Paths
+                          End 0 -> 28 (light grows in), Offset (travels round the edge),
+                          Start 0 -> 28 (light shrinks away).  Sparkles and halo follow it.
+      Edge Light Halo   wide blurred blue copy (follows Edge Light by expression)
+      Graph             the icon (pre-comp) with Glow (Intensity keyed: flares as it comes in)
+                          and CC Light Sweep (Center keyed: a light passes over it)
+      Box               the rounded rectangle (shape layer, no animation)
+      Background
+    Pre-comp "Growth Arrow Graph":
       Bar 1..6    Scale 0 -> 100 % from the bottom edge, each starting as the line passes over it
       Arrow Line  Trim Paths End 0 -> 100 %  (draws the zigzag)
-      Arrow Head  Scale 0 -> 100 % as the line starts its last climb; its Position FOLLOWS the
-                  line's tip by expression (however you ease Trim End), Rotation points up the climb.
-                  If you ease Trim End a lot, slide the head's two Scale keys to where you want the pop.                         */
+      Arrow Head  Scale 0 -> 100 % as the line starts its last climb; Position follows the tip.
+
+    Graph geometry is measured from the reference icon (six bars cut parallel to a 45-degree zigzag,
+    open two-stroke arrow head).  Light needs a dark background: for the original black-on-white look
+    set COLOR = [0, 0, 0] and BG = [1, 1, 1] (the light effects then show much less).      */
 (function () {
-    var COLOR = [0, 0, 0];          // icon colour (0-1 RGB)
-    var BG = [1, 1, 1];             // background (set BG = null for none)
-    var SIZE = 1080, FPS = 30, DUR = 4;
-    var K = 10;                     // 1 icon pixel = 10 comp pixels (icon is about 71 x 52)
+    var COLOR = [0.86, 0.9, 0.97];  // graph colour (0-1 RGB): soft blue-white, so the light sweep reads on it
+    var BG = [0.03, 0.045, 0.085];  // background: deep navy (set BG = null for none)
+    var SIZE = 1080, FPS = 30, DUR = 5;
+    // the box and its light
+    var BOX = [860, 680], BOX_R = 70;               // size and corner radius (comp pixels)
+    var BOX_FILL = [0.065, 0.085, 0.14], BOX_LINE = [0.16, 0.21, 0.32], BOX_LINE_W = 3;
+    var LIGHT = [0.4, 0.78, 1], LIGHT_B = [0.15, 0.42, 1];   // light colours (cyan core glow, blue outer)
+    var LIGHT_LEN = 28;             // light length, % of the edge
+    var LIGHT_LOOPS = 1.25;         // times round the box
+    var SPARKS = 14;                // sparkles in the trail
+    var K = 8.5;                    // 1 icon pixel = 8.5 comp pixels (icon is about 71 x 52), sits inside the box
     var C = [85.5, 74];             // icon centre -> comp centre
 
     // ---- measured shape (icon pixels) ----
@@ -29,7 +43,8 @@
     var CLEAR = 4.25;               // distance from the line's centre to the bar tops (half stroke + white gap)
 
     // ---- timing (seconds) ----
-    var LINE_START = 0.2, LINE_DUR = 1.3;
+    var LINE_START = 0.6, LINE_DUR = 1.3;       // the graph builds after the light has started
+    var LIGHT_IN = 0.0, LIGHT_IN_DUR = 0.6, LIGHT_OUT_DUR = 0.8;   // light grows in / shrinks away (ends at DUR - 0.4)
     var BAR_DUR = 0.45;
     var HEAD_DUR = 0.2;
 
@@ -84,24 +99,42 @@
         s.property("ADBE Vector Shape").setValue(sh);
         return s;
     }
-    function fill(v) { v.addProperty("ADBE Vector Graphic - Fill").property("ADBE Vector Fill Color").setValue(COLOR); }
-    function stroke(v) {
+    function fill(v, colour) { v.addProperty("ADBE Vector Graphic - Fill").property("ADBE Vector Fill Color").setValue(colour || COLOR); }
+    function stroke(v, colour, width, cap) {
         var st = v.addProperty("ADBE Vector Graphic - Stroke");
-        st.property("ADBE Vector Stroke Color").setValue(COLOR);
-        st.property("ADBE Vector Stroke Width").setValue(STROKE * K);
-        st.property("ADBE Vector Stroke Line Cap").setValue(1);    // butt
+        st.property("ADBE Vector Stroke Color").setValue(colour || COLOR);
+        st.property("ADBE Vector Stroke Width").setValue(width || STROKE * K);
+        st.property("ADBE Vector Stroke Line Cap").setValue(cap || 1);    // 1 butt, 2 round
         st.property("ADBE Vector Stroke Line Join").setValue(1);   // miter: sharp corners
         try { st.property("ADBE Vector Stroke Miter Limit").setValue(10); } catch (e) { }
     }
     function tr(L, p) { return L.property("ADBE Transform Group").property(p); }
+    function roundRect(w, h, r) {   // closed bezier, clockwise from the top-left straight
+        var k = 0.5523 * r, a = w / 2, b = h / 2, sh = new Shape();
+        sh.vertices = [[-a + r, -b], [a - r, -b], [a, -b + r], [a, b - r], [a - r, b], [-a + r, b], [-a, b - r], [-a, -b + r]];
+        sh.inTangents = [[-k, 0], [0, 0], [0, -k], [0, 0], [k, 0], [0, 0], [0, k], [0, 0]];
+        sh.outTangents = [[0, 0], [k, 0], [0, 0], [0, k], [0, 0], [-k, 0], [0, 0], [0, -k]];
+        sh.closed = true;
+        return sh;
+    }
+    // add an effect and set it right away (adding the next effect makes this handle invalid)
+    function effect(L, match, values) {
+        var e = L.property("ADBE Effect Parade").addProperty(match), k;
+        for (k in values) { if (values.hasOwnProperty(k)) { try { e.property(k).setValue(values[k]); } catch (x) { } } }
+        return e;
+    }
+    function fxProp(L, match, prop) {   // look an effect property up again by match name
+        var fx = L.property("ADBE Effect Parade"), i;
+        for (i = 1; i <= fx.numProperties; i++) if (fx.property(i).matchName === match) return fx.property(i).property(prop);
+        return null;
+    }
     function key(prop, t0, v0, t1, v1) { prop.setValueAtTime(t0, v0); prop.setValueAtTime(t1, v1); }
     function toComp(p) { return [(p[0] - C[0]) * K + SIZE / 2, (p[1] - C[1]) * K + SIZE / 2]; }
 
     app.beginUndoGroup("Growth Arrow");
     try {
-        var c = app.project.items.addComp("Growth Arrow", SIZE, SIZE, 1, DUR, FPS);
+        var c = app.project.items.addComp("Growth Arrow Graph", SIZE, SIZE, 1, DUR, FPS);   // the graph (pre-comp)
         var i, j, L, v, pts, tot = totalLen();
-        if (BG) { L = c.layers.addSolid(BG, "Background", SIZE, SIZE, 1); L.locked = true; }
 
         // bars: anchor on the bottom edge (layer position), top cut along the line
         for (i = 0; i < BAR_N; i++) {
@@ -157,6 +190,92 @@
             'radiansToDegrees(Math.atan2(B[1] - A[1], B[0] - A[0]));';
         var tHead = LINE_START + LINE_DUR * lenTo(PTS[PTS.length - 2][0]) / tot;   // tip starts the last climb
         key(tr(L, "ADBE Scale"), tHead, [0, 0], tHead + HEAD_DUR, [100, 100]);
+
+        // ================================================= main comp: background, box, lit graph, edge light, sparkles
+        var graph = c, gp = graph;
+        c = app.project.items.addComp("Growth Arrow", SIZE, SIZE, 1, DUR, FPS);
+        if (BG) { L = c.layers.addSolid(BG, "Background", SIZE, SIZE, 1); L.locked = true; }
+
+        L = c.layers.addShape(); L.name = "Box";
+        v = group(L, "Box");
+        var rect = v.addProperty("ADBE Vector Shape - Rect");
+        rect.property("ADBE Vector Rect Size").setValue(BOX);
+        rect.property("ADBE Vector Rect Roundness").setValue(BOX_R);
+        fill(v, BOX_FILL);
+        stroke(v, BOX_LINE, BOX_LINE_W);
+        tr(L, "ADBE Position").setValue([SIZE / 2, SIZE / 2]);
+
+        // the graph lights up as it comes in: glow flares when the head pops, a light sweeps across while it draws
+        var tPop = LINE_START + LINE_DUR * lenTo(PTS[PTS.length - 2][0]) / tot, tEnd = LINE_START + LINE_DUR;
+        L = c.layers.add(gp); L.name = "Graph";
+        effect(L, "ADBE Glo2", { "ADBE Glo2-0002": 35, "ADBE Glo2-0003": 40, "ADBE Glo2-0004": 0, "ADBE Glo2-0007": 2,
+                                 "ADBE Glo2-0012": LIGHT, "ADBE Glo2-0013": LIGHT_B });
+        var gi = fxProp(L, "ADBE Glo2", "ADBE Glo2-0004");
+        if (gi) { gi.setValueAtTime(LINE_START, 0.3); gi.setValueAtTime(tPop, 1.2); gi.setValueAtTime(tEnd + 0.15, 2.6); gi.setValueAtTime(tEnd + 0.9, 0.7); }
+        try {
+            effect(L, "CC Light Sweep", { "CC Light Sweep-0002": 25, "CC Light Sweep-0003": 2, "CC Light Sweep-0004": 90,
+                                          "CC Light Sweep-0005": 90, "CC Light Sweep-0006": 60, "CC Light Sweep-0007": 3, "CC Light Sweep-0008": LIGHT });
+            var sc2 = fxProp(L, "CC Light Sweep", "CC Light Sweep-0001");
+            if (sc2) { sc2.setValueAtTime(LINE_START + 0.2, [SIZE * 0.1, SIZE / 2]); sc2.setValueAtTime(tEnd + 0.5, [SIZE * 0.95, SIZE / 2]); }
+        } catch (eSweep) { }   // CC Light Sweep missing: the glow alone still lights it
+
+        // the edge light: a bezier copy of the box edge (so sparkles can find points on it)
+        var tOut = DUR - 0.4;
+        function edgeLayer(name, colour, width) {
+            var E = c.layers.addShape(); E.name = name;
+            var ev = group(E, "Light");
+            var ps = ev.addProperty("ADBE Vector Shape - Group"); ps.name = "Path";
+            ps.property("ADBE Vector Shape").setValue(roundRect(BOX[0], BOX[1], BOX_R));
+            ev.addProperty("ADBE Vector Filter - Trim").name = "Trim";
+            stroke(ev, colour, width, 2);
+            tr(E, "ADBE Position").setValue([SIZE / 2, SIZE / 2]);
+            try { E.blendingMode = BlendingMode.ADD; } catch (x) { }
+            return E;
+        }
+        function trimOf(E, p) { return contents(E).property("Light").property("ADBE Vectors Group").property("Trim").property(p); }
+
+        L = edgeLayer("Edge Light Halo", LIGHT_B, 18);
+        trimOf(L, "ADBE Vector Trim Start").expression = 'thisComp.layer("Edge Light").content("Light").content("Trim").start';
+        trimOf(L, "ADBE Vector Trim End").expression = 'thisComp.layer("Edge Light").content("Light").content("Trim").end';
+        trimOf(L, "ADBE Vector Trim Offset").expression = 'thisComp.layer("Edge Light").content("Light").content("Trim").offset';
+        effect(L, "ADBE Gaussian Blur 2", { "ADBE Gaussian Blur 2-0001": 26, "ADBE Gaussian Blur 2-0003": 1 });
+
+        L = edgeLayer("Edge Light", [1, 1, 1], 5);
+        key(trimOf(L, "ADBE Vector Trim End"), LIGHT_IN, 0, LIGHT_IN + LIGHT_IN_DUR, LIGHT_LEN);
+        key(trimOf(L, "ADBE Vector Trim Start"), tOut - LIGHT_OUT_DUR, 0, tOut, LIGHT_LEN);
+        key(trimOf(L, "ADBE Vector Trim Offset"), LIGHT_IN, 0, tOut, 360 * LIGHT_LOOPS);
+        effect(L, "ADBE Glo2", { "ADBE Glo2-0002": 10, "ADBE Glo2-0003": 30, "ADBE Glo2-0004": 2.5, "ADBE Glo2-0007": 2,
+                                 "ADBE Glo2-0012": LIGHT, "ADBE Glo2-0013": LIGHT_B });
+
+        // sparkles: 4-point stars spread along the light from its head back, twinkling and jittering
+        L = c.layers.addShape(); L.name = "Sparkles";
+        tr(L, "ADBE Position").setValue([0, 0]); tr(L, "ADBE Anchor Point").setValue([0, 0]);   // groups in comp pixels
+        try { L.blendingMode = BlendingMode.ADD; } catch (x2) { }
+        var SRC = 'var v = thisComp.layer("Edge Light").content("Light"), tr = v.content("Trim");\n' +
+                  'var len = (tr.end - tr.start) / 100;\n';
+        for (i = 0; i < SPARKS; i++) {
+            v = group(L, "Sparkle " + (i + 1));
+            var star = v.addProperty("ADBE Vector Shape - Star");
+            star.property("ADBE Vector Star Type").setValue(1);
+            star.property("ADBE Vector Star Points").setValue(4);
+            star.property("ADBE Vector Star Outer Radius").setValue(i === 0 ? 34 : 14 + (i % 3) * 5);
+            star.property("ADBE Vector Star Inner Radius").setValue(i === 0 ? 4 : 2.5);
+            fill(v, i % 3 === 1 ? LIGHT : [1, 1, 1]);
+            var gt = contents(L).property("Sparkle " + (i + 1)).property("ADBE Vector Transform Group");
+            var I = 'var I = ' + i + ', N = ' + SPARKS + ';\n';
+            gt.property("ADBE Vector Position").expression = I + SRC +
+                'var f = tr.end / 100 + tr.offset / 360 - len * I / N;\nf = f - Math.floor(f);\n' +
+                'var j = I === 0 ? [0, 0] : [Math.sin(time * 7 + I * 1.7) * 16, Math.cos(time * 5.3 + I * 2.3) * 16];\n' +
+                'add(thisComp.layer("Edge Light").toComp(v.content("Path").path.pointOnPath(f)), j);';
+            gt.property("ADBE Vector Scale").expression = I + SRC +
+                'var tw = 0.55 + 0.45 * Math.sin(time * (17 + I * 3.1) + I * 2.4);\n' +
+                'var s = (1 - I / N * 0.7) * tw * Math.min(1, len * 8) * 100;\n[s, s];';
+            gt.property("ADBE Vector Rotation").expression = 'time * 120 + ' + (i * 37);
+            gt.property("ADBE Vector Group Opacity").expression = I + SRC +
+                'len > 0.002 ? 100 * (1 - I / N) * (0.6 + 0.4 * Math.sin(time * 23 + I * 5)) : 0;';
+        }
+        effect(L, "ADBE Glo2", { "ADBE Glo2-0002": 20, "ADBE Glo2-0003": 18, "ADBE Glo2-0004": 1.6, "ADBE Glo2-0007": 2,
+                                 "ADBE Glo2-0012": LIGHT, "ADBE Glo2-0013": LIGHT_B });
 
         c.openInViewer();
     } catch (e) {
