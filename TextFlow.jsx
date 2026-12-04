@@ -285,6 +285,25 @@
         return warn;
     }
 
+    // Sanity check straight from AE: at mid-hold no animator may still hide the text.
+    function verifyLayer(L, T, t0) {
+        var w = [], th = t0 + T.enterD + (T.life - T.enterD - T.exitD) / 2, an, i, A, sel, m, o, st, vis;
+        try {
+            an = L.property("ADBE Text Properties").property("ADBE Text Animators");
+            for (i = 1; i <= an.numProperties; i++) {
+                A = an.property(i);
+                if (A.name !== "TF Enter" && A.name !== "TF Exit") continue;
+                sel = A.property("ADBE Text Selectors").property(1);
+                m = advProp(sel, "ADBE Text Selector Max Amount").valueAtTime(th, false);
+                o = sel.property("ADBE Text Percent Offset").valueAtTime(th, false);
+                st = (A.name === "TF Enter") ? T.st : T.es;
+                vis = st ? Math.abs(o) >= 99.9 : m <= 0.01;
+                if (!vis) w.push(A.name + " still hides the text at mid-hold (offset " + Math.round(o) + ", amount " + Math.round(m) + ")");
+            }
+        } catch (e) { }
+        return w;
+    }
+
     function cleanLayer(L) {
         var an = L.property("ADBE Text Properties").property("ADBE Text Animators"), i, tr = L.property("ADBE Transform Group"), names = ["ADBE Scale", "ADBE Position", "ADBE Rotate X"], p;
         for (i = an.numProperties; i >= 1; i--) { if (an.property(i).name.indexOf("TF ") === 0) an.property(i).remove(); }
@@ -359,18 +378,29 @@
         L.inPoint = start; L.outPoint = start + T.life;
         warn = addAnimators(L, S, mk, start, T, U, accMode, o.colors, kH);
         trySet(warn, "motion", function () { motion(comp, L, S, start, T, kH, !!S.depth); });
+        warn = warn.concat(verifyLayer(L, T, start));
         L.name = raw.replace(/[{}]/g, "").replace(/\s*\/\/\s*/g, " ").substr(0, 40);
         return { layer: L, T: T, warnings: warn };
+    };
+
+    // Dark text on a black comp is invisible. Add a light background layer when asked, or whenever the
+    // composition background itself is dark (comp.bgColor) so the text can never vanish.
+    TF.ensureBg = function (comp, o) {
+        var i, L, bc, lum = 1, bg;
+        for (i = 1; i <= comp.numLayers; i++) { L = comp.layer(i); if (L.name === "TF Background") return L; }
+        try { bc = comp.bgColor; lum = 0.3 * bc[0] + 0.59 * bc[1] + 0.11 * bc[2]; } catch (e) { }
+        if (!o.background && lum > 0.3) return null;
+        bg = comp.layers.addSolid([o.colors.bg[0], o.colors.bg[1], o.colors.bg[2]], "TF Background", comp.width, comp.height, comp.pixelAspect);
+        bg.moveToEnd();
+        o.bgAdded = true;
+        return bg;
     };
 
     TF.buildSequence = function (comp, lines, S0, o) {
         var i, line, m, S, p2, cursor, res, layers = [], warns = [], list = allPresets(), clean = [], endT, bg;
         for (i = 0; i < lines.length; i++) if (String(lines[i]).replace(/\s/g, "") !== "") clean.push(lines[i]);
         cursor = (o.start !== undefined && o.start !== null) ? o.start : comp.time;
-        if (o.background) {
-            bg = comp.layers.addSolid([o.colors.bg[0], o.colors.bg[1], o.colors.bg[2]], "TF Background", comp.width, comp.height, comp.pixelAspect);
-            bg.moveToEnd();
-        }
+        bg = TF.ensureBg(comp, o);
         for (i = 0; i < clean.length; i++) {
             line = clean[i]; S = S0;
             m = line.match(/^\s*@(\S+)\s+([\s\S]*)$/);
@@ -381,7 +411,7 @@
         }
         endT = cursor + num(o.overlap, 0);
         if (o.extend && comp.duration < endT + 0.5) comp.duration = endT + 0.5;
-        if (bg) bg.outPoint = comp.duration;
+        if (bg) { try { bg.outPoint = comp.duration; } catch (e) { } }
         return { layers: layers, warnings: warns, end: endT };
     };
 
@@ -393,7 +423,7 @@
         else T = TF.timing(copy2(S, { hold: L.outPoint - L.inPoint - T.enterD - T.exitD }), U);
         warn = addAnimators(L, S, mk, t0, T, U, o.accentMode || S.accent, o.colors, kH);
         trySet(warn, "motion", function () { motion(comp, L, S, t0, T, kH, !!S.depth); });
-        return warn;
+        return warn.concat(verifyLayer(L, T, t0));
     };
 
     // preset + panel tweaks -> final look
@@ -499,7 +529,7 @@
         ui.unit.onChange = ui.dir.onChange = ui.acc.onChange = function () { refresh(); };
 
         var kr = row(win);
-        ui.depth = kr.add("checkbox", undefined, "3D depth (real Z throw)"); ui.bgc = kr.add("checkbox", undefined, "Background");
+        ui.depth = kr.add("checkbox", undefined, "3D depth (real Z throw)"); ui.bgc = kr.add("checkbox", undefined, "Light background"); ui.bgc.value = true;
 
         ui.go = win.add("button", undefined, "ANIMATE");
         var br = row(win);
@@ -581,11 +611,14 @@
             var o = opts(), S = look(), sel = c.selectedLayers, tl = [], j, warns = [], r, n = 0;
             for (j = 0; j < sel.length; j++) if (isText(sel[j])) tl.push(sel[j]);
             if (tl.length) {
+                TF.ensureBg(c, o);
                 guard(TITLE + " restyle", function () { for (j = 0; j < tl.length; j++) { warns = warns.concat(TF.convertLayer(c, tl[j], S, o)); n++; } });
+                if (warns.length) alert(TITLE + " - AE refused part of the animation. Please send me this text:\n\n" + warns.join("\n"));
                 ui.msg.text = "Restyled " + n + " layer(s)." + (warns.length ? " Refused: " + warns.slice(0, 2).join(" | ") : " Real keyframes - press U on a layer to edit.");
             } else {
                 r = guard(TITLE + " build", function () { return TF.buildSequence(c, ui.text.text.split(/\r\n|\r|\n/), S, o); });
-                if (r) ui.msg.text = "Built " + r.layers.length + " layer(s)." + (r.warnings.length ? " Refused: " + r.warnings.slice(0, 2).join(" | ") : " Real keyframes - press U on a layer to edit.");
+                if (r && r.warnings.length) alert(TITLE + " - AE refused part of the animation. Please send me this text:\n\n" + r.warnings.join("\n"));
+                if (r) ui.msg.text = (o.bgAdded ? "Added a light background (dark text is invisible on a black comp). " : "") + "Built " + r.layers.length + " layer(s)." + (r.warnings.length ? " Refused: " + r.warnings.slice(0, 2).join(" | ") : " Real keyframes - press U on a layer to edit.");
             }
         };
         ui.save.onClick = function () {
