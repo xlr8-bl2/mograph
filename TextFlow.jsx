@@ -174,7 +174,7 @@
     }
     function clearKeys(prop) { var g = 0; try { while (prop.numKeys > 0 && g++ < 500) prop.removeKey(1); } catch (e) { } }
     function trySet(warn, label, fn) { try { fn(); } catch (e) { warn.push(label + ": " + e.toString()); } }
-    function short(m) { return m.replace("ADBE Text ", ""); }
+    function shortName(m) { return m.replace("ADBE Text ", ""); }
 
     function newAnimator(L, name) {
         var A = L.property("ADBE Text Properties").property("ADBE Text Animators").addProperty("ADBE Text Animator");
@@ -187,7 +187,7 @@
             try {
                 p = pg.addProperty(list[i][0]);
                 try { p.setValue(list[i][1]); } catch (e1) { if (list[i][1].length === 3) p.setValue([list[i][1][0], list[i][1][1], list[i][1][2], 1]); else throw e1; }
-            } catch (e) { warn.push(short(list[i][0]) + ": " + e.toString()); }
+            } catch (e) { warn.push(shortName(list[i][0]) + ": " + e.toString()); }
         }
     }
     function selOf(A, idx) {
@@ -197,7 +197,7 @@
     }
     function advProp(sel, mn) { return sel.property("ADBE Text Range Advanced").property(mn); }
     function adv(sel, mn, v, warn) {
-        try { advProp(sel, mn).setValue(v); } catch (e) { warn.push("selector " + short(mn) + ": " + e.toString()); }
+        try { advProp(sel, mn).setValue(v); } catch (e) { warn.push("selector " + shortName(mn) + ": " + e.toString()); }
     }
     function basedOn(unit) { return unit === 1 ? 2 : (unit === 2 ? 3 : (unit === 3 ? 4 : 1)); }
 
