@@ -123,8 +123,8 @@
     TF.timing = function (S, U) {
         var st = S.unit !== 4 && U > 1 && S.stagger > 0.001;
         var es = S.unit !== 4 && U > 1 && S.exitStagger > 0.001;
-        var enterD = st ? (U + 1) * S.stagger : Math.max(0.02, S.ramp);
-        var exitD = es ? (U + 1) * S.exitStagger : Math.max(0.02, S.exitDur);
+        var enterD = st ? U * S.stagger : Math.max(0.02, S.ramp);
+        var exitD = es ? U * S.exitStagger : Math.max(0.02, S.exitDur);
         var life = enterD + Math.max(0, S.hold) + exitD;
         var inD = Math.min(S.layerIn, life * 0.4), outD = Math.min(S.layerOut, life * 0.4);
         return { st: st, es: es, enterD: enterD, exitD: exitD, life: life, inD: inD, outD: outD, tA: inD, tB: life - outD, settle: S.settle !== 0 };
@@ -203,7 +203,7 @@
 
     // units flow in/out one after another: keyframes on the Range Selector Offset
     function offsetKeys(sel, t0, D, U, forward, entering) {
-        var off = sel.property("ADBE Text Percent Offset"), span = 100 * (U + 1) / U, sg = forward ? 1 : -1;
+        var off = sel.property("ADBE Text Percent Offset"), span = 100, sg = forward ? 1 : -1;   // Offset is limited to -100..100
         if (entering) { key(off, t0, 0); key(off, t0 + D, sg * span); }
         else { key(off, t0, -sg * span); key(off, t0 + D, 0); }
     }
@@ -230,6 +230,13 @@
                 key(m, t0, 0); key(m, ts, 0); key(m, ts + S.swDur, 100, 60, 33);
             });
         }
+    }
+
+    // never leave an animator behind whose keyframes failed: it would hide the text for good
+    function dropIfBroken(A, warn, name) {
+        var i, bad = false;
+        for (i = 0; i < warn.length; i++) if (warn[i].indexOf(name === "TF Enter" ? "enter keys" : "exit keys") === 0) bad = true;
+        if (bad) { try { A.remove(); warn.push(name + " removed so the text stays visible"); } catch (e) { } }
     }
 
     function addAnimators(L, S, mk, t0, T, U, accMode, colors, kH) {
@@ -262,12 +269,13 @@
         sel = selOf(A, 1);
         adv(sel, "ADBE Text Range Type2", bo, warn);
         if (T.st) {
-            adv(sel, "ADBE Text Selector Smoothness", clamp(100 * S.ramp / S.stagger / 2, 25, 100), warn);
+            adv(sel, "ADBE Text Selector Smoothness", clamp(100 * S.ramp / S.stagger / 4, 20, 60), warn);
             if (rnd) { adv(sel, "ADBE Text Randomize Order", 1, warn); adv(sel, "ADBE Text Random Seed", 1, warn); }
             trySet(warn, "enter keys", function () { offsetKeys(sel, t0, T.enterD, U, fwd, true); });
         } else {
             trySet(warn, "enter keys", function () { amountKeys(sel, t0, T.enterD, true); });
         }
+        dropIfBroken(A, warn, "TF Enter");
         // exit
         A = newAnimator(L, "TF Exit");
         animProps(A, [["ADBE Text Opacity", 0], ["ADBE Text Position 3D", [0, -S.outRise * kH, 0]],
@@ -276,12 +284,13 @@
         adv(sel, "ADBE Text Range Type2", bo, warn);
         tx = t0 + T.life - T.exitD;
         if (T.es) {
-            adv(sel, "ADBE Text Selector Smoothness", 100, warn);
+            adv(sel, "ADBE Text Selector Smoothness", 50, warn);
             if (rnd) { adv(sel, "ADBE Text Randomize Order", 1, warn); adv(sel, "ADBE Text Random Seed", 2, warn); }
             trySet(warn, "exit keys", function () { offsetKeys(sel, tx, T.exitD, U, fwd, false); });
         } else {
             trySet(warn, "exit keys", function () { amountKeys(sel, tx, T.exitD, false); });
         }
+        dropIfBroken(A, warn, "TF Exit");
         return warn;
     }
 

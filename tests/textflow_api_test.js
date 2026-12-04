@@ -13,7 +13,7 @@ class Prop{constructor(n,m,par){this.name=n;this.matchName=m||n;this.kids=[];thi
  addProperty(m){asked.add(m);const p=new Prop(m,m,this);this.kids.push(p);return p}
  remove(){const a=this.parentProp.kids;a.splice(a.indexOf(this),1)}
  setValue(v){this._v=v} get value(){return this._v}
- setValueAtTime(t,v){this.keys.push({t,v})} nearestKeyIndex(t){return this.keys.findIndex(k=>k.t===t)+1}
+ setValueAtTime(t,v){ if(this.matchName==='ADBE Text Percent Offset'&&Math.abs(v)>100)throw new Error('Value '+v+' out of range -100 to 100'); this.keys.push({t,v})} nearestKeyIndex(t){return this.keys.findIndex(k=>k.t===t)+1}
  setTemporalEaseAtKey(){} removeKey(){this.keys.shift()}
  valueAtTime(t){ if(!this.keys.length)return this._v; const k=this.keys; if(t<=k[0].t)return k[0].v; for(let i=1;i<k.length;i++){ if(t<=k[i].t){const f=(t-k[i-1].t)/(k[i].t-k[i-1].t);return k[i-1].v+(k[i].v-k[i-1].v)*f} } return k[k.length-1].v }
 }
@@ -75,8 +75,8 @@ const r2=TF.buildPhrase(comp,'Ever bought {something}',S1,o2,0);
 const an2=r2.layer.property('ADBE Text Properties').property('ADBE Text Animators');
 const en2=an2.kids.find(a=>a.name==='TF Enter').property('ADBE Text Selectors').property(1);
 const off=en2.property('ADBE Text Percent Offset');
-ok(off.keys.length===2&&off.keys[0].v===0&&Math.abs(off.keys[1].v-100*4/3)<1e-9,'offset 0 -> 133% for 3 words: '+JSON.stringify(off.keys));
-ok(Math.abs(off.keys[1].t-4*.13)<1e-9,'enter lasts (U+1)*stagger');
+ok(off.keys.length===2&&off.keys[0].v===0&&Math.abs(off.keys[1].v-100)<1e-9,'offset 0 -> 100 (AE limit) for 3 words: '+JSON.stringify(off.keys));
+ok(Math.abs(off.keys[1].t-3*.13)<1e-9,'enter lasts U*stagger');
 const dark=an2.kids.find(a=>a.name==='TF Dark');
 ok(dark&&dark.property('ADBE Text Selectors').numProperties===2,'dark selectors for the 2 non-accent words');
 const dsel=dark.property('ADBE Text Selectors').property(1).property('ADBE Text Range Advanced').property('ADBE Text Selector Max Amount');
