@@ -40,6 +40,7 @@ let mono=true;for(let i=1;i<xs.length;i++)if(xs[i]-xs[i-1]<3)mono=false;
 ok(xs.length>=15&&mono,'preview letters advance left to right: '+xs.map(x=>Math.round(x)).join(' '));
 ok(Math.max(...xs)-Math.min(...xs)>150,'preview line spans the canvas: '+Math.round(Math.max(...xs)-Math.min(...xs)));
 drawn.log=null;ed.text=keep;
+const w0=byType('slider').find(x=>x.minvalue===1&&x.maxvalue===8);ok(w0&&Math.round(w0.value)===3,'Words slider starts at max 3');
 const sliders=byType('slider');ok(sliders.length>=4,'sliders + scrub '+sliders.length);
 sliders.forEach(s=>{s.value=(s.maxvalue||100)/2;s.onChange&&s.onChange();s.onChanging&&s.onChanging()});
 tick();tick();ok(sched>=1,'tick reschedules itself');
@@ -59,4 +60,7 @@ const sw=byType('customButton').filter(b=>dims(b)[0]===22);ok(sw.length===4,'4 c
 sw[0].onClick();const saved=Object.keys(ctx.app.settings.store).find(k=>/colours$/.test(k));ok(saved&&ctx.app.settings.store[saved].indexOf('#2563D8')===0,'picked colour remembered: '+(saved&&ctx.app.settings.store[saved]));
 ok(/#2563D8/.test(sw[0].helpTip),'swatch tip shows the hex');
 const rs=byType('button').find(b=>b.text==='Reset');ok(!!rs,'Reset button');rs.onClick();
+const ws=byType('slider').find(x=>x.minvalue===1&&x.maxvalue===8);ok(!!ws,'Words slider');
+{const c2=new CompItem('c2',1920,1080);c2.selectedLayers=[];ctx.app.project.activeItem=c2;go.onClick();
+ const tl=c2.arr.filter(l=>l.kind==='text');ok(tl.length>=6&&tl.every(l=>l.name.split(' ').length<=3),'ANIMATE cuts long lines: '+tl.map(l=>l.name).join(' | '));}
 console.log(pass+' passed, '+fail+' failed');process.exit(fail?1:0);

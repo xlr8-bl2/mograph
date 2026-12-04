@@ -73,17 +73,16 @@ const c=TF.curve(S1,3,9);ok(c.scale.length===91&&c.units.length===3&&Math.abs(c.
 const c4=TF.curve(S0,1,9);ok(Math.abs(c4.scale[0]-136)<1e-9,'throw curve starts 136');
 // ---- settle throw: 4 keys, linear glide, fast accelerating exit, far end
 const P=name=>TF.fromBase(TF.presets().filter(p=>p.key===name)[0],{});
-const St=P('throw');ok(St.settle===1&&St.depth===1,'throw preset uses settle + depth');
+const St=P('throw');ok(St.settle===1&&!St.depth,'throw preset uses settle, flat 2D (same size as every other phrase)');
 const r6=TF.buildPhrase(comp,'then found it',St,o,0);ok(r6.warnings.length===0,'throw no warnings '+r6.warnings);
-const p6=r6.layer.property('ADBE Transform Group').property('ADBE Position');
-ok(p6.keys.length===4,'settle throw has 4 position keys');
-const sc6=p6.keys.map(k=>zoom/(zoom+k.v[2])*100);
-ok(Math.abs(sc6[0]-195)<1e-6&&Math.abs(sc6[1]-100)<1e-6&&sc6[2]<95&&sc6[3]<50,'scale 136 > 100 > far > very far '+sc6.map(v=>v.toFixed(0)));
-ok(p6.keys[3].t-p6.keys[2].t<=0.23&&Math.abs(p6.keys[1].t-.48)<.02,'entrance lands at 0.48 s, exit window is short');
-ok(p6.interp&&p6.interp[2][1]==='L'&&p6.interp[3][0]==='L'&&p6.interp[3][1]==='B','drift segment is linear (A out, B in)');
-ok(Math.abs(p6.eases[4][0][2].speed)>1000&&p6.eases[4][0][2].influence<40,'exit arrives at speed with low influence');
-const vz=(i)=>Math.abs(p6.keys[i+1].v[2]-p6.keys[i].v[2])/(p6.keys[i+1].t-p6.keys[i].t);
-ok(vz(2)>vz(1)*8,'exit is much faster than the glide');
+ok(!r6.layer.threeDLayer,'throw layer is 2D');
+const s6=r6.layer.property('ADBE Transform Group').property('ADBE Scale');
+ok(s6.keys.length===4,'settle throw has 4 scale keys '+s6.keys.length);
+const sv6=s6.keys.map(k=>Array.isArray(k.v)?k.v[0]:k.v);
+ok(Math.abs(sv6[0]-195)<1e-6&&sv6[1]===100&&sv6[2]===100&&sv6[3]<50,'195 > 100, holds at exactly 100, thrown away '+sv6.map(v=>v.toFixed(0)));
+ok(s6.keys[3].t-s6.keys[2].t<=0.23&&Math.abs(s6.keys[1].t-.48)<.02,'entrance lands at 0.48 s, exit window is short');
+ok(s6.interp&&s6.interp[2][1]==='L'&&s6.interp[3][0]==='L','hold segment is linear');
+ok(r6.layer.property('ADBE Transform Group').property('ADBE Position').keys.length===0,'throw does not move the layer: stays centred');
 // ---- lead + typed letters + whole words ($500 cheaper a week later?)
 const Sl=Object.assign({},P('tlead'),{plan:''});const mk7=TF.parseMarkup('{$500} cheaper a week {later?}');const P7=TF.plan(Sl,mk7);
 ok(P7&&P7.lead.length===1&&P7.lead[0].a===0&&P7.lead[0].b===3,'plan: first word is the lead throw-in');
@@ -117,7 +116,8 @@ ok(pos8&&pos8.value[0]>0,'inX moves words in sideways');
 const cT=TF.curve(St,1,9),mn=Math.min.apply(null,cT.scale);ok(Math.abs(cT.scale[0]-195)<1e-9&&mn<50,'throw preview ends far '+mn.toFixed(1));
 const cL=TF.curve(Sl,22,9,P7);ok(cL.units.length===5&&cL.units[0].in1<=Sl.leadRamp+1e-9&&cL.units[1].in0>=Sl.leadRamp,'lead preview: first word lands before typing');
 // the preview/keyframe profile reproduces the measured video curve (width % of rest) within a few percent
-(function(){const T=[0.11,0.21,0.35,0.48,0.68,0.88,0.95,1.01,1.05],M=[132,115.6,106.7,100,94.4,88.9,83.3,76.7,67.8];
+// entrance follows the video; during the hold the size now stays at exactly 100 % (consistent character size), then the throw-away
+(function(){const T=[0.11,0.21,0.35,0.48,0.68,0.88],M=[132,115.6,106.7,100,100,100];
  const Sx=Object.assign({},St);const c=TF.curve(Sx,1,9);const life=c.T.life,N=c.scale.length-1;
  let worst=0;T.forEach((t,i)=>{const k=Math.round(t/life*N);worst=Math.max(worst,Math.abs(c.scale[k]-M[i]))});
  console.log('worst deviation from measured throw: '+worst.toFixed(1)+' % (life '+life.toFixed(2)+' s)');ok(worst<9,'throw matches the video curve, worst '+worst.toFixed(1));})();
@@ -127,7 +127,7 @@ const cL=TF.curve(Sl,22,9,P7);ok(cL.units.length===5&&cL.units[0].in1<=Sl.leadRa
  const nms=rr.layer.property('ADBE Text Properties').property('ADBE Text Animators').kids.map(a=>a.name);ok(nms.every(n=>/^TF (Enter|Exit|Colour) - /.test(n)),k+' labels '+nms.join(' | '));
  console.log(k+': life '+rr.T.life.toFixed(2)+' s  animators: '+nms.join(' | '));});
 const lifeOf=k=>TF.buildPhrase(comp,{rise:'Ever bought {something}',throw:'then found it',tlead:'{$500} cheaper a week {later?}',soft:"we've all"}[k],P(k),o,0).T.life;
-ok(Math.abs(lifeOf('rise')-0.8)<0.06&&Math.abs(lifeOf('throw')-1.13)<0.05&&Math.abs(lifeOf('tlead')-2.0)<0.08&&Math.abs(lifeOf('soft')-2.77)<0.12,'phrase lengths match the video (0.8 / 1.13 / 2.0 / 2.77 s)');
+ok(Math.abs(lifeOf('rise')-0.8)<0.06&&Math.abs(lifeOf('throw')-1.13)<0.05&&Math.abs(lifeOf('tlead')-2.0)<0.08&&lifeOf('soft')<2,'phrase lengths: video timing, fast lift (0.8 / 1.13 / 2.0 / <2 s): '+['rise','throw','tlead','soft'].map(lifeOf).map(x=>x.toFixed(2)).join(' / '));
 const f2=TF.fromBase(P3=TF.presets().filter(p=>p.key==='tlead')[0],{speed:2});ok(f2.plan==='L0.01s0.475 T0.21/0.028 T0.5/0.028 W0.56/0.075 W0.635/0.09'.replace(/0\.028/g,'0.028')||f2.plan.indexOf('L0.01s0.475')===0,'speed slider stretches the word plan: '+f2.plan);
 // ---- chain syntax, grouped layers, preview state
 const pl1=TF.parseLine('&1.04 @soft:marked {been there.}');ok(pl1.par&&Math.abs(pl1.delay-1.04)<1e-9&&pl1.tok==='soft:marked'&&pl1.text==='{been there.}','parseLine');
@@ -145,7 +145,7 @@ ok(Math.abs(lc.inPoint-la.outPoint)<1e-6,'next phrase starts when the group ends
 const mkT=TF.parseMarkup('then found it'),PT=TF.plan(St,mkT),UT=1,TT=TF.timing(St,UT,PT);
 const s0=TF.state(St,mkT,PT,TT,0.03),s1=TF.state(St,mkT,PT,TT,0.6),s2=TF.state(St,mkT,PT,TT,TT.life);
 ok(s0.units[0].op>0.9&&s0.units[0].bx>15,'state: opacity snapped in, still blurred '+s0.units[0].op.toFixed(2)+' '+s0.units[0].bx.toFixed(1));
-ok(s1.units[0].bx<0.5&&s1.units[0].op>0.99&&s1.layer.s<100&&s1.layer.s>85,'state: sharp during the glide '+s1.layer.s.toFixed(0));
+ok(s1.units[0].bx<0.5&&s1.units[0].op>0.99&&Math.abs(s1.layer.s-100)<1e-6,'state: sharp and exactly 100 % while holding '+s1.layer.s.toFixed(0));
 ok(s2.units[0].op<0.01&&s2.layer.s<50,'state: gone and far away at the end '+s2.layer.s.toFixed(0));
 const mkR=TF.parseMarkup('Ever bought {something}'),SR=P('rise'),PR=TF.plan(SR,mkR),TR=TF.timing(SR,3,PR),r0=TF.state(SR,mkR,PR,TR,0.05);
 ok(r0.units.length===19&&r0.units[0].op>0&&r0.units[18].op===0,'state: first word arrives before the last');
@@ -156,7 +156,7 @@ const rg=TF.buildPhrase(comp,'{$500} cheaper a week {later?}',Sg,o,0);ok(rg.warn
 const pg=rg.layer.property('ADBE Transform Group').property('ADBE Position').keys;
 ok(pg.length>10&&pg[0].v[0]>pg[pg.length-1].v[0]+100,'grow: starts shifted right (only $500 visible), ends centred '+pg[0].v[0]+' > '+pg[pg.length-1].v[0]);
 ok(Math.abs(pg[pg.length-1].v[0]-960)<1e-6&&pg.every((k,i)=>i===0||k.t>pg[i-1].t),'grow: ends exactly at the centre, key times increase');
-const pn=TF.buildPhrase(comp,'then found it',St,o,0).layer.property('ADBE Transform Group').property('ADBE Position').keys;ok(pn.length===4,'looks without growth keep their 4 position keys');
+const pn=TF.buildPhrase(comp,'then found it',St,o,0).layer.property('ADBE Transform Group').property('ADBE Position').keys;ok(pn.length===0,'looks without growth never move the layer');
 
 // ---- re-study of the video (v3.1)
 {
@@ -175,9 +175,11 @@ const pn=TF.buildPhrase(comp,'then found it',St,o,0).layer.property('ADBE Transf
  // line 4/5: been there. pushes we've all to the left, without fading it
  const c5=new CompItem('c5',1920,1080);const o5=Object.assign({},o,{depth:false,start:0});
  const sq=TF.buildSequence(c5,["@soft we've all","&1.04 @push been there."],{look:'rise',arrive:'rise',leave:'smear',colour:'bluedark'},o5);
- const pos=sq.layers[0].property('ADBE Transform Group').property('ADBE Position');
- const before=pos.valueAtTime(1.0)[0],after=pos.valueAtTime(1.3)[0];
- ok(before-after>500&&before-after<540,'push: we\'ve all moves left by 520 px when been there. arrives: '+(before-after));
+ const ws=sq.layers.map(l=>l.sourceRectAtTime(0).width),px=sq.layers.map(l=>l.property('ADBE Transform Group').property('ADBE Position').valueAtTime(2.0)[0]);
+ const gap=px[1]-ws[1]/2-(px[0]+ws[0]/2);
+ ok(gap>10&&gap<40,'push: been there. sits beside we\'ve all, no overlap, one space apart: '+gap.toFixed(1));
+ ok(Math.abs((px[0]-ws[0]/2+px[1]+ws[1]/2)/2-960)<1e-6,'push: the pair is centred on the comp');
+ ok(Math.abs(sq.layers[0].property('ADBE Transform Group').property('ADBE Position').valueAtTime(0.5)[0]-960)<1e-6,'push: we\'ve all is centred before been there. arrives');
  ok(sq.layers[0].outPoint===sq.layers[1].outPoint,'push: both leave together');
  ok(sq.warnings.length===0,'push sequence: no warnings '+sq.warnings.join('|'));
  ok(TF.parseChain('push')&&TF.parseChain('rise:wave'),'chain knows push and wave');
@@ -195,5 +197,25 @@ const pn=TF.buildPhrase(comp,'then found it',St,o,0).layer.property('ADBE Transf
  ok(td(sq.layers[0])[0]===1&&td(sq.layers[0])[2]===0,'line colour #FF0000 used for that layer '+JSON.stringify(td(sq.layers[0])));
  ok(td(sq.layers[1])[2]===1,'next line back to the panel colour '+JSON.stringify(td(sq.layers[1])));
  ok(o6.colors.a[2]===1,'panel colours untouched');
+}
+
+// ---- plugin-wide rules: fast pacing, one baseline, one size, no overlaps
+{
+ const sp=TF.splitLines(['@rise Demand for {Chinese products across Africa} continues to grow every year','&1.04 @push every single year now','short one'],3);
+ ok(JSON.stringify(sp)===JSON.stringify(['@rise Demand for {Chinese}','@rise {products across Africa}','@rise continues to grow','@rise every year','&1.04 @push every single','@push year now','short one']),'split into balanced pieces, marks reopened '+JSON.stringify(sp));
+ ok(TF.splitLines(['a b c d'],0)[0]==='a b c d'&&TF.splitLines(['a b c d'],3).length===2,'0 = no limit, 4 words -> 2 + 2');
+ const c7=new CompItem('c7',1920,1080);const o7=Object.assign({},o,{start:0,overlap:0,maxWords:3,endHold:1.0,depth:false});
+ const sq=TF.buildSequence(c7,['@rise Demand for {Chinese products} across Africa','@throw continues to grow every year'],{look:'rise'},o7);
+ ok(sq.warnings.length===0,'fast sequence builds '+sq.warnings.join('|'));
+ ok(sq.layers.length===4&&sq.layers.every(l=>l.name.split(' ').length<=3),'no layer has more than 3 words: '+sq.layers.map(l=>l.name).join(' | '));
+ for(let i=1;i<sq.layers.length;i++)ok(sq.layers[i].inPoint>=sq.layers[i-1].outPoint-1e-9,'no two phrases on screen together ('+(i+1)+')');
+ const ay=sq.layers.map(l=>l.property('ADBE Transform Group').property('ADBE Anchor Point').value[1]);
+ ok(ay.every(y=>Math.abs(y-ay[0])<1e-9),'every phrase on one baseline: '+ay.join(','));
+ ok(sq.layers.every(l=>!l.threeDLayer)&&!c7.arr.some(l=>l.kind==='camera'),'flat 2D, no camera');
+ const sc=sq.layers.map(l=>l.property('ADBE Transform Group').property('ADBE Scale')).filter(p=>p.numKeys);
+ ok(sc.every(p=>{const k=p.keys.map(x=>Array.isArray(x.v)?x.v[0]:x.v);return k.slice(1,-1).every(v=>v===100)}),'every phrase holds at exactly 100 %');
+ const last=sq.layers[3],T3=TF.timing(TF.compose({look:'throw'}),1,null);
+ ok(last.outPoint-last.inPoint>T3.life+0.1,'the last phrase holds longer '+(last.outPoint-last.inPoint).toFixed(2)+' vs '+T3.life.toFixed(2));
+ ok(TF.compose({look:'rise'}).endScale===100&&TF.compose({look:'tlead'}).endScale===100&&TF.compose({look:'soft'}).endScale===100&&TF.compose({look:'push'}).endScale===100&&TF.compose({arrive:'throw',leave:'throw',colour:'blue'}).depth===0,'no look shrinks or grows text while it holds, no camera depth');
 }
 console.log(pass+' passed, '+fail+' failed');process.exit(fail?1:0);

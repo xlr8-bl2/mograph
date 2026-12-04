@@ -1,5 +1,5 @@
 /*
- TextFlow 3.1 - one-click kinetic text for After Effects 2020 (v17.0)+
+ TextFlow 3.2 - one-click kinetic text for After Effects 2020 (v17.0)+
  Install: copy to  Scripts/ScriptUI Panels/TextFlow.jsx  -> Window > TextFlow.jsx
 
  1. Type your text - one line = one text layer.
@@ -11,12 +11,14 @@
    {word}              blue word        //      line break inside a line
    @soft text          video look for this line        @rise>throw:blue text   arrive > leave : colour
    &1.04 text          starts together with the previous layer, 1.04 s later, and leaves with it
-   &1.04 @push text    same, and it slides in from the right and shoves the previous layer to the left
+   &1.04 @push text    same: it slides in beside the previous phrase, both re-centred as a pair (never overlapping)
    @rise:#FF3366 text  own colour for this line   (#FF3366-#FFAA00 = own gradient; works after any look or chain)
 
  Select text layers first and ANIMATE re-styles them instead of building new ones.
  YOUR COLOURS: click a swatch to change Main / Gradient end / Dark / Background (remembered).
  More + : word-timing text (L throw-in / T typed / W whole word), save your own looks, self-test.
+ Words: lines longer than this are cut into several layers (fast pacing). Every phrase is centred on one shared
+ baseline, flat 2D, at exactly 100 % while it holds; phrases never overlap in time; the last one holds longer.
  Plain ES3 ExtendScript, panel drawing + keyframes only - light enough for slow machines.
 */
 (function (thisObj) {
@@ -64,13 +66,13 @@
         { key: "slideup", name: "Slide up", tag: "Up", p: { unit: 2, stagger: 0.07, ramp: 0.22, inRise: 70, inBlurX: 0, inBlurY: 18 } },
         { key: "type", name: "Type", p: { unit: 1, stagger: 0.055, ramp: 0.1, inBlurX: 6, inBlurY: 6 } },
         { key: "soft", name: "Soft words", tag: "Soft", p: { unit: 2, stagger: 0.3, ramp: 0.22, inBlurX: 18, inBlurY: 18 } },
-        { key: "throw", name: "Throw in", tag: "Throw", p: { unit: 4, ramp: 0.15, fadeIn: 0.04, inBlurX: 30, inBlurY: 22, startScale: 195, layerIn: 0.48, depth: 1 } },
+        { key: "throw", name: "Throw in", tag: "Throw", p: { unit: 4, ramp: 0.15, fadeIn: 0.04, inBlurX: 30, inBlurY: 22, startScale: 195, layerIn: 0.48 } },
         { key: "pop", name: "Pop", p: { unit: 4, ramp: 0.25, inScale: 90, inRise: 20, inBlurX: 12, inBlurY: 12 } }
     ];
     var LEAVE = [
         { key: "fade", name: "Fade", p: { exitDur: 0.2, outBlurX: 8, outBlurY: 8, layerOut: 0.2 } },
-        { key: "smear", name: "Smear", p: { exitDur: 0.15, outBlurX: 40, outBlurY: 6, endScale: 86, exitScale: 72, layerOut: 0.4 } },
-        { key: "throw", name: "Throw away", tag: "Throw", p: { exitDur: 0.15, outBlurX: 30, outBlurY: 22, endScale: 89, exitScale: 46, layerOut: 0.22, dir: 2, drift: 36, depth: 1 } },
+        { key: "smear", name: "Smear", p: { exitDur: 0.15, outBlurX: 40, outBlurY: 6, exitScale: 72, layerOut: 0.4 } },
+        { key: "throw", name: "Throw away", tag: "Throw", p: { exitDur: 0.15, outBlurX: 30, outBlurY: 22, exitScale: 46, layerOut: 0.22 } },
         { key: "slidel", name: "Slide left", tag: "Left", p: { exitDur: 0.2, outX: -140, outBlurX: 50, outBlurY: 0, layerOut: 0.2 } },
         { key: "slider", name: "Slide right", tag: "Right", p: { exitDur: 0.2, outX: 140, outBlurX: 50, outBlurY: 0, layerOut: 0.2 } },
         { key: "drop", name: "Drop away", tag: "Drop", p: { exitDur: 0.28, outX: 60, outRise: -40, outBlurX: 40, outBlurY: 20, layerOut: 0.28 } }
@@ -86,17 +88,17 @@
     // ready-made looks = the four phrases of the video. ({word} marks a blue word)
     var LOOKS = [
         { key: "rise", name: "1  Ever bought something", arrive: "rise", leave: "smear", colour: "wave",
-          over: { hold: 0.28, layerIn: 0.01, swDelay: 0.13, swDur: 0.18, endScale: 86, exitScale: 70, exitDur: 0.17, layerOut: 0.3, outBlurX: 34, outBlurY: 8 } },
+          over: { hold: 0.28, layerIn: 0.01, swDelay: 0.13, swDur: 0.18, exitScale: 70, exitDur: 0.17, layerOut: 0.3, outBlurX: 34, outBlurY: 8 } },
         { key: "throw", name: "2  then found it", arrive: "throw", leave: "throw", colour: "gradient", over: { hold: 0.83 } },
         { key: "tlead", name: "3  $500 cheaper a week later?", arrive: "type", leave: "smear", colour: "marked",
           over: { grow: 1, lead: 1, leadScale: 150, leadBlur: 22, leadRamp: 0.16, wordBlur: 22, plan: "L0.02s0.95 T0.42/0.055 T1.0/0.055 W1.12/0.15 W1.27/0.18", wordX: 60, swDur: 0.08,
-                  layerIn: 0.01, hold: 0.4, layerOut: 0.5, endScale: 82, exitScale: 72, exitDur: 0.15 } },
+                  layerIn: 0.01, hold: 0.4, layerOut: 0.5, exitScale: 72, exitDur: 0.15 } },
         // measured on "we've all" (frame tracking, cubic fit within 4 px): each word rises ~1.4x the font size from below,
         // position eases out over ~0.45 s, opacity in ~0.25 s, more vertical than horizontal blur, next word 0.26 s later, no sideways move
         { key: "soft", name: "4  we've all", arrive: "soft", leave: "fade", colour: "dark",
-          over: { hold: 1.75, layerIn: 0.01, stagger: 0.26, ramp: 0.45, fadeIn: 0.3, inRise: 125, inX: 0, inBlurX: 12, inBlurY: 26, endScale: 94, exitScale: 90 } },
-        // slides in from the right and shoves the layer before it (same & group) to the left
-        { key: "push", name: "5  been there.", arrive: "slider", leave: "fade", colour: "blue", over: { stagger: 0.07, ramp: 0.13, inX: 170, inBlurX: 40, inBlurY: 0, push: 520, layerIn: 0.01, endScale: 104 } }
+          over: { hold: 0.9, layerIn: 0.01, stagger: 0.26, ramp: 0.45, fadeIn: 0.3, inRise: 125, inX: 0, inBlurX: 12, inBlurY: 26, exitScale: 90 } },
+        // slides in fast from the right; after a & it sits beside the phrase before it (both re-centred as a pair)
+        { key: "push", name: "5  been there.", arrive: "slider", leave: "fade", colour: "blue", over: { stagger: 0.07, ramp: 0.13, inX: 170, inBlurX: 40, inBlurY: 0, layerIn: 0.01 } }
     ];
     var USERLOOKS = [];
     // letters only, lower case: the key a saved look is typed with
@@ -736,7 +738,18 @@
         } catch (e2) { }
     }
 
-    function makeTextLayer(comp, text, o, size) {
+    // Every single-line layer is anchored at the middle of the CAPITAL height (measured once per font + size), not at
+    // the middle of its own box: descenders (p, g, y) and tall punctuation can no longer move a line up or down,
+    // so all phrases sit on one shared baseline. x is the middle of the line, so every phrase is centred.
+    var capCache = {};
+    function capMid(comp, o, size) {
+        var k = String(o.font) + "|" + size + "|" + o.tracking, R, r;
+        if (capCache[k] !== undefined) return capCache[k];
+        R = makeTextLayer(comp, "HE", o, size, true);
+        try { r = R.sourceRectAtTime(0, false); capCache[k] = r.top + r.height / 2; } finally { try { R.remove(); } catch (e) { } }
+        return capCache[k];
+    }
+    function makeTextLayer(comp, text, o, size, raw) {
         var L = comp.layers.addText(text), tp = L.property("ADBE Text Properties").property("ADBE Text Document"), td = tp.value, r;
         td.resetCharStyle();
         td.applyFill = true; td.fillColor = [o.colors.a[0], o.colors.a[1], o.colors.a[2]];
@@ -748,7 +761,7 @@
         td.text = text;
         tp.setValue(td);
         r = L.sourceRectAtTime(0, false);
-        L.property("ADBE Transform Group").property("ADBE Anchor Point").setValue([r.left + r.width / 2, r.top + r.height / 2]);
+        L.property("ADBE Transform Group").property("ADBE Anchor Point").setValue([r.left + r.width / 2, (raw || String(text).indexOf("\r") >= 0) ? r.top + r.height / 2 : capMid(comp, o, size)]);
         L.property("ADBE Transform Group").property("ADBE Position").setValue([comp.width / 2, comp.height / 2]);
         return L;
     }
@@ -806,6 +819,58 @@
         return r;
     }
     // Shove a layer sideways (no fade): a hard snap that settles, like the video's "we've all" when "been there." arrives.
+    // Fast pacing: a line with more than max words becomes several layers of balanced size (5 -> 3+2, 7 -> 3+2+2),
+    // each with the line's look. {blue} marks that span a cut are closed and reopened. Only the first piece keeps a & start.
+    TF.splitLines = function (lines, max) {
+        var out = [], i, pl, words, n, k, sizes, j, c, w, open, chunk, pre, txt, base, extra, depth, ch, q;
+        max = Math.round(num(max, 0)); if (max < 1) max = 0;   // 0 = no limit
+        for (i = 0; i < lines.length; i++) {
+            if (String(lines[i]).replace(/\s/g, "") === "") continue;
+            pl = TF.parseLine(lines[i]);
+            txt = String(pl.text).split("//").join(" ");
+            words = []; c = txt.split(" ");
+            for (j = 0; j < c.length; j++) if (c[j] !== "") words.push(c[j]);
+            n = words.length;
+            if (!max || n <= max) { out.push(lines[i]); continue; }
+            k = Math.ceil(n / max); base = Math.floor(n / k); extra = n % k; sizes = [];
+            for (j = 0; j < k; j++) sizes.push(base + (j < extra ? 1 : 0));
+            w = 0; open = false;
+            for (j = 0; j < k; j++) {
+                chunk = words.slice(w, w + sizes[j]); w += sizes[j];
+                if (open) chunk[0] = "{" + chunk[0];
+                depth = open ? 1 : 0;
+                for (q = 0; q < chunk.length; q++) for (ch = 0; ch < chunk[q].length; ch++) {
+                    if (chunk[q].charAt(ch) === "{") depth = 1; else if (chunk[q].charAt(ch) === "}") depth = 0;
+                }
+                open = depth > 0;
+                if (open) chunk[chunk.length - 1] += "}";
+                pre = (j === 0 && pl.par ? "&" + (pl.delay ? pl.delay : "") + " " : "") + (pl.tok ? "@" + pl.tok + " " : "");
+                out.push(pre + chunk.join(" "));
+            }
+        }
+        return out;
+    };
+    function layerWidth(L, t) { try { return L.sourceRectAtTime(t, false).width; } catch (e) { return 0; } }
+    function shiftAll(L, dx) {
+        var pos = L.property("ADBE Transform Group").property("ADBE Position"), i, v;
+        if (pos.numKeys === 0) { v = pos.value; pos.setValue([v[0] + dx, v[1]].concat(v.length > 2 ? [v[2]] : [])); return; }
+        for (i = 1; i <= pos.numKeys; i++) { v = pos.keyValue(i); v = v.slice(0); v[0] += dx; pos.setValueAtKey(i, v); }
+    }
+    // A & phrase is placed beside the phrases of its group: all of them are measured, the row is centred on the
+    // comp, the earlier ones glide to their new place while the new one arrives - nothing can overlap.
+    function layoutGroup(comp, group, J, t, dur, gap) {
+        var all = group.concat([J]), ws = [], i, total = 0, x, cx = comp.width / 2, tm = t + dur + 0.02, cur, target, pos;
+        for (i = 0; i < all.length; i++) { ws.push(layerWidth(all[i], tm)); total += ws[i]; }
+        total += gap * (all.length - 1);
+        x = cx - total / 2;
+        for (i = 0; i < all.length; i++) {
+            target = x + ws[i] / 2; x += ws[i] + gap;
+            pos = all[i].property("ADBE Transform Group").property("ADBE Position");
+            cur = pos.valueAtTime(tm, false)[0];
+            if (all[i] === J) shiftAll(J, target - cur);
+            else if (Math.abs(target - cur) > 0.5) pushLayer(all[i], t, dur, target - cur);
+        }
+    }
     function pushLayer(L, t, dur, dx) {
         var pos = L.property("ADBE Transform Group").property("ADBE Position"), v0 = pos.valueAtTime(t, false), v1 = pos.valueAtTime(t + dur, false), i, v;
         function mv(v) { var r = [], d; for (d = 0; d < v.length; d++) r.push(v[d] + (d === 0 ? dx : 0)); return r; }
@@ -815,22 +880,44 @@
         key(pos, t + dur, mv(v1), 75, 1);
     }
     TF.buildSequence = function (comp, lines, sel, o) {
-        var i, pl, ch, oc, S, S0, cursor, res, layers = [], warns = [], clean = [], endT, bg, start, gStart = 0, gEnd = 0, tw = o.tweak || {}, first = true;
+        var i, pl, ch, oc, S, S0, cursor, res, layers = [], warns = [], clean = [], endT, bg, start, gStart = 0, gEnd = 0, tw = o.tweak || {}, first = true, group = [], lastLead = -1, sz, ls, lj, j, need, own;
+        if (o.maxWords) lines = TF.splitLines(lines, o.maxWords);
         for (i = 0; i < lines.length; i++) if (String(lines[i]).replace(/\s/g, "") !== "") clean.push(lines[i]);
+        for (i = 0; i < clean.length; i++) if (!TF.parseLine(clean[i]).par || i === 0) lastLead = i;   // the last phrase (group) holds longer
+        function lineS(line) {
+            var p = TF.parseLine(line), c = p.tok ? TF.parseChain(p.tok) : null, s1 = S0;
+            if (c && sel.stagger === undefined && (c.look || c.arrive || c.leave || c.colour)) s1 = TF.fromBase(TF.compose(mergeSel(sel, c)), copy2(tw, { hold: undefined, plan: undefined }));
+            return { pl: p, ch: c, S: s1 };
+        }
+        function lifeOf(S1, raw, hold) {
+            var mk = TF.parseMarkup(raw), U = unitCount(mk, S1.unit), P = TF.plan(S1, mk);
+            return TF.timing(hold === undefined ? S1 : copy2(S1, { hold: hold }), U, P).life;
+        }
         cursor = (o.start !== undefined && o.start !== null) ? o.start : comp.time;
         bg = TF.ensureBg(comp, o);
         S0 = (sel.stagger !== undefined) ? sel : TF.fromBase(TF.compose(sel), tw);
         for (i = 0; i < clean.length; i++) {
-            pl = TF.parseLine(clean[i]); S = S0; ch = null;
-            if (pl.tok) ch = TF.parseChain(pl.tok);
-            if (ch && sel.stagger === undefined && (ch.look || ch.arrive || ch.leave || ch.colour)) S = TF.fromBase(TF.compose(mergeSel(sel, ch)), copy2(tw, { hold: undefined, plan: undefined }));
+            ls = lineS(clean[i]); pl = ls.pl; ch = ls.ch; S = ls.S;
+            if (!pl.par || first) {
+                // a group leader holds until every phrase that joins it (&) has arrived and held: nobody leaves early
+                need = 0;
+                for (j = i + 1; j < clean.length; j++) {
+                    lj = lineS(clean[j]); if (!lj.pl.par) break;
+                    need = Math.max(need, lj.pl.delay + lifeOf(lj.S, lj.pl.text, Math.max(0.3, lj.S.hold)));
+                }
+                own = lifeOf(S, pl.text);
+                if (need > own) S = copy2(S, { hold: S.hold + need - own });
+            }
             oc = o.colors;
             if (ch && ch.hex) o.colors = { a: ch.hex[0], b: ch.hex[1], dark: oc.dark, bg: oc.bg };
+            if (i === lastLead && o.endHold && S.hold < o.endHold) S = copy2(S, { hold: o.endHold });
             if (pl.par && !first) { start = gStart + pl.delay; o.forceEnd = gEnd; }
-            else { start = cursor; o.forceEnd = null; gStart = start; gEnd = start; }
+            else { start = cursor; o.forceEnd = null; gStart = start; gEnd = start; group = []; }
             try { res = TF.buildPhrase(comp, pl.text, S, o, start); } finally { o.colors = oc; }
             o.forceEnd = null;
-            if (pl.par && !first && S.push && layers.length) trySet(warns, "push", function () { pushLayer(layers[layers.length - 1], start, Math.max(0.06, S.ramp * 0.9), -S.push * comp.height / 1080); });
+            sz = (o.size || 90) * S.size;
+            if (pl.par && !first && group.length) trySet(warns, "layout", function () { layoutGroup(comp, group, res.layer, start, Math.max(0.08, res.T.enterD), sz * 0.28); });
+            group.push(res.layer);
             layers.push(res.layer); warns = warns.concat(res.warnings);
             if (start + res.T.life > gEnd) gEnd = start + res.T.life;
             if (!pl.par || first) { gEnd = start + res.T.life; }
@@ -882,7 +969,7 @@
     // ------------------------------------------------------------- self test
     function defaultOpts() {
         return { font: "ArialMT", size: 90, tracking: -20, colors: { a: hexRGB("2563D8"), b: hexRGB("2BA6C0"), dark: hexRGB("26231F"), bg: hexRGB("EDE7DA") },
-            background: false, depth: false, extend: true, overlap: 0.05, accentMode: null, tweak: {}, start: null };
+            background: false, depth: false, extend: true, overlap: 0, accentMode: null, maxWords: 3, endHold: 1.0, tweak: {}, start: null };
     }
     TF.selfTest = function () {
         var comp = app.project.items.addComp("TF_selftest_tmp", 1920, 1080, 1, 30, 60), rep = [], c, o, res, t0, ok = 0, i, an, nk, tot = 0, good, combos = [], lk = TF.looks(), a, l, nm;
@@ -1020,7 +1107,7 @@
 
         var lineNo = 0;
         function sampleLine() {
-            var lines = ui.text.text.split(/\r\n|\r|\n/), i, ok = [];
+            var lines = TF.splitLines(ui.text.text.split(/\r\n|\r|\n/), maxWords()), i, ok = [];
             for (i = 0; i < lines.length; i++) if (lines[i].replace(/\s/g, "")) ok.push(lines[i]);
             if (!ok.length) return TF.parseLine("Sample text");
             return TF.parseLine(ok[lineNo % ok.length]);
@@ -1159,6 +1246,11 @@
         ui.speed = slider("Speed", 40, 300, 100, function (v) { return Math.round(v) + "%"; });
         ui.strength = slider("Strength", 0, 200, 100, function (v) { return Math.round(v) + "%"; });
         ui.hold = slider("Hold", 0, 40, 5, function (v) { return (Math.round(v) / 10) + " s"; });
+        // fast pacing: longer lines are cut into several layers automatically (remembered)
+        function loadMax() { try { if (app.settings.haveSetting(SETTINGS, "maxwords")) return clamp(parseInt(app.settings.getSetting(SETTINGS, "maxwords"), 10) || 3, 1, 8); } catch (e) { } return 3; }
+        ui.words = slider("Words", 1, 8, loadMax(), function (v) { var n = Math.round(v); try { app.settings.saveSetting(SETTINGS, "maxwords", String(n)); } catch (e) { } return n >= 8 ? "no limit" : "max " + n; });
+        ui.words.s.helpTip = "Most words in one layer. Longer lines are cut into balanced layers with the same look (5 words -> 3 + 2).";
+        function maxWords() { var n = Math.round(ui.words.s.value); return n >= 8 ? 0 : n; }
         function restart() { invalidate(); playing = true; T0 = now(); tNow = 0; lineNo = 0; redraw(); }
 
         ui.go = win.add("button", undefined, "ANIMATE");
@@ -1212,7 +1304,7 @@
             app.beginUndoGroup(name);
             try { return fn(); } catch (e) { alert(TITLE + ": " + e.toString() + (e.line ? " (line " + e.line + ")" : "")); return null; } finally { app.endUndoGroup(); }
         }
-        function opts() { var o = defaultOpts(); o.colors = { a: colors.a, b: colors.b, dark: colors.dark, bg: colors.bg }; o.background = true; o.tweak = tweaks(); return o; }
+        function opts() { var o = defaultOpts(); o.colors = { a: colors.a, b: colors.b, dark: colors.dark, bg: colors.bg }; o.background = true; o.tweak = tweaks(); o.maxWords = maxWords(); return o; }
         ui.go.onClick = function () {
             var c = app.project.activeItem; if (!isComp(c)) { alert(TITLE + ": open a composition first."); return; }
             var o = opts(), S, sl = c.selectedLayers, tl = [], j, warns = [], r, n = 0;
