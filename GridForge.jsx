@@ -1,890 +1,676 @@
 /*
- GridForge 1.0 - Null-driven grid engine for After Effects 2020 (v17.0)+
+ GridForge 2.0 - visual grid builder for After Effects 2020 (v17.0)+
  Install: copy to  Scripts/ScriptUI Panels/GridForge.jsx  -> Window > GridForge.jsx
 
- How it works
-  * One control Null per grid ("GF Grid n"). Every parameter is an Expression Control on
-    that Null (Slider / Checkbox / Angle / 3D Point / Dropdown). Grid layers are parented to
-    the Null and driven by expressions that read those controls.
-  * Each grid layer carries two markers: "GF Link" (Layer Control -> its Null, so renaming
-    layers/Null never breaks anything) and "GF Index" (order in the grid).
-  * Modes: Rectangular, Radial, Path, Spherical, Morph (blend between any two layouts).
-  * Per-asset: Twist XYZ, Stagger, Scale by Position (Off / Linear / Ripple), Z Depth,
-    Z Anchor, Orientation (Forward / Screen / Center / Path / Outward), Shuffle,
-    Random Offset, Global Opacity.
-  * Proximity: groups of effectors (3D spheres) that drive Position / Rotation / Scale /
-    Opacity (Min outside -> Max inside), Attract/Repel, Look At, plus Custom Properties.
-  * POTATO TOOLS: Bake (freeze expressions to values or keyframes), minimal expressions
-    (an expression is only as big as the features it needs), no per-frame UI work.
+ Select layers (or select nothing to get placeholder tiles), shape the grid on the three tabs while
+ the preview redraws live, drag the preview slider to scrub the animation, press BUILD GRID.
 
- Plain ES3 ExtendScript: no JSON, no Array.indexOf, no let/const, no arrow functions.
- The expression text itself avoids ES6 too, so it runs on both expression engines.
+   Layout  grid / circle / spiral / sphere / tunnel / wave / scatter / stairs, columns, gap, radius,
+           brick shift, rotation, "fit to frame"
+   Look    size, depth steps, twist, facing (camera / outward / inward), size gradient and variation,
+           random offset, shuffle
+   Motion  pop / fade / rise / spin / fly-in / depth drop / wave pulse, order (centre-out, random,
+           left-right, ...), stagger, hold, exit, and MORPH into a second layout
+
+ Everything is written as plain values and real keyframes on the layers (parented to one "Grid n"
+ null that moves / rotates / scales the whole grid). There are no expressions anywhere, so nothing
+ can throw an expression error and the grid is as light as it can possibly be on slow machines.
+ Build again on the same layers to change the grid: old keyframes are replaced.
+ Plain ES3 ExtendScript.
 */
 (function (thisObj) {
 
     var GF = {};
     var TITLE = "GridForge";
-    var GRID_PREFIX = "GF Grid ";
+    var SETTINGS = "GridForge2";
 
-    // ------------------------------------------------------------------ data
-    var MODES = ["Rectangular", "Radial", "Path", "Spherical", "Morph"];
-
-    // name, type (s slider, c checkbox, a angle, p3 3D point, e enum), default [, labels]
-    var CTRL = [
-        ["Mode", "e", 1, MODES],
-        ["Count (auto)", "s", 1],
-        ["Columns", "s", 5],
-        ["Spacing X", "s", 200],
-        ["Spacing Y", "s", 200],
-        ["Grid Rotation", "a", 0],
-        ["Radius", "s", 500],
-        ["Spread", "s", 0],
-        ["Path Shape", "e", 2, ["Custom (mask)", "Ellipse", "Rectangle", "Polygon", "Star"]],
-        ["Path Scale X", "s", 500],
-        ["Path Scale Y", "s", 300],
-        ["Polygon Points", "s", 3],
-        ["Trim Start", "s", 0],
-        ["Trim End", "s", 100],
-        ["Path Progress", "s", 0],
-        ["Path Spread", "s", 0],
-        ["Focus Target", "s", 1],
-        ["Transition", "s", 1],
-        ["Twist", "p3", [0, 0, 0]],
-        ["Stagger", "s", 0],
-        ["Stagger Axis", "e", 1, ["XYZ", "X", "Y", "Z"]],
-        ["Global Opacity", "s", 100],
-        ["Scale Mode", "e", 1, ["Off", "Linear", "Ripple"]],
-        ["Scale Front", "s", 100],
-        ["Scale Back", "s", 100],
-        ["Linear Direction", "a", 90],
-        ["Linear Pitch", "a", 0],
-        ["Ripple Focus", "s", 1],
-        ["Scale Falloff", "s", 100],
-        ["Z Depth", "s", 0],
-        ["Z Anchor", "s", 1],
-        ["Orientation", "e", 1, ["Forward", "Screen", "Center", "Path", "Outward"]],
-        ["Shuffle", "c", 0],
-        ["Random Offset", "s", 0],
-        ["Random Seed", "s", 1]
-    ];
-
-    var PCTRL = [
-        ["Enable", "c", 1], ["Radius", "s", 200], ["Falloff", "s", 100],
-        ["Position Enable", "c", 0], ["Position Min", "p3", [0, 0, 0]], ["Position Max", "p3", [0, 0, -150]],
-        ["Rotation Enable", "c", 0], ["Rotation Min", "p3", [0, 0, 0]], ["Rotation Max", "p3", [0, 0, 45]],
-        ["Scale Enable", "c", 1], ["Scale Min", "s", 100], ["Scale Max", "s", 200],
-        ["Opacity Enable", "c", 0], ["Opacity Min", "s", 100], ["Opacity Max", "s", 100],
-        ["Attract Enable", "c", 0], ["Attract Strength", "s", 100],
-        ["Look At Enable", "c", 0], ["Look At Blend", "s", 100]
-    ];
-
-    var FX = {
-        s: "ADBE Slider Control", c: "ADBE Checkbox Control", a: "ADBE Angle Control",
-        p3: "ADBE Point3D Control", p2: "ADBE Point Control", col: "ADBE Color Control",
-        e: "ADBE Dropdown Control", L: "ADBE Layer Control"
-    };
-
-    // ------------------------------------------------------------- utilities
-    function now() { return new Date().getTime(); }
     function num(v, d) { var n = parseFloat(v); return isNaN(n) ? d : n; }
-    function parade(L) { return L.property("ADBE Effect Parade"); }
+    function clamp(x, a, b) { return Math.min(b, Math.max(a, x)); }
+    function copy(o) { var k, r = {}; for (k in o) r[k] = o[k]; return r; }
+    function now() { return new Date().getTime(); }
     function isComp(c) { return c && (c instanceof CompItem); }
-    function fxVal(L, name) { var p = parade(L); var f = p ? p.property(name) : null; return f ? f.property(1).value : null; }
-    function isCamLight(L) { return (L instanceof CameraLayer) || (L instanceof LightLayer); }
-
-    function addFx(L, kind, name) {
-        var f = parade(L).addProperty(FX[kind]);
-        f.name = name;
-        return f;
+    function lerp(a, b, t) { return a + (b - a) * t; }
+    function smooth(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+    function rad(d) { return d * Math.PI / 180; }
+    function deg(r) { return r * 180 / Math.PI; }
+    // tiny deterministic generator (ES3 safe, no Math.imul)
+    function rng(seed) {
+        var s = (Math.abs(Math.floor(seed * 7919 + 13)) % 2147483646) + 1;
+        return function () { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
     }
 
-    function addCtl(L, name, kind, def, labels) {
-        var f, ok = false;
-        if (kind === "e") {
-            f = addFx(L, "e", name);
-            try { f.property(1).setPropertyParameters(labels); ok = true; } catch (e) { ok = false; }
-            if (!ok) {                        // fallback: plain slider holding the 1-based index
-                f.remove();
-                f = addFx(L, "s", name);
-            }
-            f.property(1).setValue(def);
-            return f;
-        }
-        f = addFx(L, kind, name);
-        f.property(1).setValue(def);
-        return f;
-    }
+    // ----------------------------------------------------------------- settings
+    var LAYOUTS = ["Grid", "Circle", "Spiral", "Sphere", "Tunnel", "Wave", "Scatter", "Stairs"];
+    var ANIMS = ["None", "Pop", "Fade", "Rise", "Spin", "Fly in", "Depth drop", "Wave pulse"];
+    var ORDERS = ["Index", "Centre out", "Edges in", "Random", "Left to right", "Top to bottom", "Diagonal", "Last to first"];
+    var ORIENTS = ["Face camera", "Outward", "Inward"];
 
-    function setCtl(L, name, v) {
-        var f = parade(L).property(name);
-        if (f) f.property(1).setValue(v);
-    }
-
-    // ------------------------------------------------- expression generator
-    // Expression source is built from compact fragments. Only what a property needs is included.
-    var E_HEAD = [
-        'var nul=effect("GF Link")(1);',
-        'function P(n){return nul.effect(n)(1).value}',
-        'var N=Math.max(1,Math.round(P("Count (auto)"))),ix=Math.round(effect("GF Index")(1).value)-1,mode=Math.round(P("Mode")),seed=P("Random Seed"),j=ix;',
-        'function gc(x,y){while(y){var t=y;y=x%y;x=t}return x}',
-        'if(P("Shuffle")&&N>1){var sa=1+Math.floor(Math.abs(seed)*7919)%Math.max(1,N-1),sb=Math.floor(Math.abs(seed)*104729)%N;while(gc(sa,N)!=1)sa++;j=(sa*ix+sb)%N}'
-    ].join("");
-
-    var E_LAYOUT = [
-        'var cols=Math.max(1,Math.round(P("Columns"))),rows=Math.ceil(N/cols),sx=P("Spacing X"),sy=P("Spacing Y"),gr=degreesToRadians(P("Grid Rotation")),R=P("Radius");',
-        'function rz(p){var c=Math.cos(gr),s=Math.sin(gr);return[p[0]*c-p[1]*s,p[0]*s+p[1]*c,p[2]]}',
-        'function rect(k){return rz([(k%cols-(cols-1)/2)*sx,(Math.floor(k/cols)-(rows-1)/2)*sy,0])}',
-        'function rad(k){var sp=Math.round(P("Spread"));if(sp<1)sp=N;var a=2*Math.PI*(k%sp)/sp-Math.PI/2;return rz([R*Math.cos(a),R*Math.sin(a),0])}',
-        // path
-        'var psh=Math.round(P("Path Shape"))-1,psx=P("Path Scale X"),psy=P("Path Scale Y"),pn=Math.max(3,Math.round(P("Polygon Points"))),pcl=psh!=0,pvs=[],pmk=null,i,a;',
-        'if(psh==3){for(i=0;i<pn;i++){a=2*Math.PI*i/pn-Math.PI/2;pvs.push([psx*Math.cos(a),psy*Math.sin(a),0])}}',
-        'else if(psh==4){for(i=0;i<2*pn;i++){a=Math.PI*i/pn-Math.PI/2;var rr=i%2?.5:1;pvs.push([rr*psx*Math.cos(a),rr*psy*Math.sin(a),0])}}',
-        'else if(psh==2){pvs=[[-psx,-psy,0],[psx,-psy,0],[psx,psy,0],[-psx,psy,0]]}',
-        'if(psh==0){pmk=nul.mask(1).maskPath;pcl=pmk.isClosed()}',
-        'function pp(t){if(pcl)t=t-Math.floor(t);if(psh==0){var q=pmk.pointOnPath(t),an=nul.transform.anchorPoint.value;return[q[0]-an[0],q[1]-an[1],0]}',
-        'if(psh==1){var b=2*Math.PI*t-Math.PI/2;return[psx*Math.cos(b),psy*Math.sin(b),0]}',
-        'var m=pvs.length,tl=0,ls=[],h;for(h=0;h<m;h++){var l=length(pvs[h],pvs[(h+1)%m]);ls.push(l);tl+=l}',
-        'var d=t*tl;for(h=0;h<m;h++){if(d<=ls[h]||h==m-1){var f=ls[h]>0?Math.min(1,d/ls[h]):0;return lerp(f,pvs[h],pvs[(h+1)%m])}d-=ls[h]}return pvs[0]}',
-        'var pts_=P("Trim Start")/100,pte=P("Trim End")/100,pps=P("Path Spread"),ppr=P("Path Progress")/100;',
-        'function pt_(k){var u=pps!=0?k*pps/100:(pcl?k/N:k/Math.max(1,N-1));u+=ppr;if(u>1)u-=Math.floor(u);return pts_+(pte-pts_)*u}',
-        'function pth(k){return rz(pp(pt_(k)))}',
-        // key-aware target (Focus Target / Transition): direct path between neighbouring keyframes
-        'function tgt(p){var v=p.value;if(p.numKeys<2)return[Math.round(v),Math.round(v),0];var k=p.nearestKey(time),a,b;',
-        'if(k.time>time){b=k;a=k.index>1?p.key(k.index-1):null}else{a=k;b=k.index<p.numKeys?p.key(k.index+1):null}',
-        'if(!a||!b)return[Math.round(v),Math.round(v),0];var d=b.value-a.value;return[Math.round(a.value),Math.round(b.value),d==0?0:clamp((v-a.value)/d,0,1)]}',
-        // sphere
-        'function fb(k){k=Math.min(Math.max(k,0),N-1);var y=1-2*(k+.5)/N,r=Math.sqrt(Math.max(0,1-y*y)),t=k*2.399963229728653;return[r*Math.cos(t),y,r*Math.sin(t)]}',
-        'var sfa=[0,0,0],sfs=0,sfc=1;',
-        'if(mode==4||mode==5){var ft=tgt(nul.effect("Focus Target")(1)),va=fb(ft[0]-1),vb=fb(ft[1]-1),sw=Math.acos(Math.min(1,Math.max(-1,dot(va,vb)))),',
-        'sv=sw<1e-5?va:add(mul(va,Math.sin((1-ft[2])*sw)/Math.sin(sw)),mul(vb,Math.sin(ft[2]*sw)/Math.sin(sw)));',
-        'sfa=cross(sv,[0,0,-1]);sfs=length(sfa);sfc=dot(sv,[0,0,-1]);if(sfs>1e-6)sfa=mul(sfa,1/sfs)}',
-        'function sph(k){var v=fb(k);if(sfs>1e-6){v=add(add(mul(v,sfc),mul(cross(sfa,v),sfs)),mul(sfa,dot(sfa,v)*(1-sfc)))}else if(sfc<0){v=[-v[0],v[1],-v[2]]}return mul(v,R)}',
-        // dispatch + morph
-        'function lay(m,k){return m==1?rect(k):m==2?rad(k):m==3?pth(k):sph(k)}',
-        'var mA=mode,mB=mode,mu=0;if(mode==5){var mt=tgt(nul.effect("Transition")(1));mA=clamp(mt[0],1,4);mB=clamp(mt[1],1,4);mu=mt[2]}',
-        'var pl=mA==mB?lay(mA,j):lerp(mu,lay(mA,j),lay(mB,j)),dm=mu<.5?mA:mB;'
-    ].join("");
-
-    var E_DEPTH = [
-        'var pf=add(pl,[0,0,(j+1-P("Z Anchor"))*P("Z Depth")]),ro=P("Random Offset");',
-        'if(ro){seedRandom(seed*1000+ix,true);pf=add(pf,mul([random(-1,1),random(-1,1),random(-1,1)],ro))}'
-    ].join("");
-
-    var E_TWIST = [
-        'var jt=N>1?j/(N-1):0,stg=P("Stagger"),sax=Math.round(P("Stagger Axis")),',
-        'tw3=add(P("Twist"),[sax==1||sax==2?stg*jt:0,sax==1||sax==3?stg*jt:0,sax==1||sax==4?stg*jt:0]);'
-    ].join("");
-
-    var E_SCALE = [
-        'var sm=Math.round(P("Scale Mode")),sf=P("Scale Front"),sbk=P("Scale Back"),sfl=Math.max(.01,P("Scale Falloff"))/100,ss=100;',
-        'if(sm==2){var ld=degreesToRadians(P("Linear Direction")),lp=degreesToRadians(P("Linear Pitch")),',
-        'd0=[Math.sin(ld)*Math.cos(lp),-Math.cos(ld)*Math.cos(lp),-Math.sin(lp)],',
-        'ex=dm==1?Math.abs(d0[0])*(cols-1)/2*sx+Math.abs(d0[1])*(rows-1)/2*sy:(dm==3?Math.max(psx,psy):R),',
-        'st=ex>1e-6?clamp((dot(pl,d0)/ex+1)/2,0,1):.5;st=clamp((st-.5)/sfl+.5,0,1);ss=lerp(st,sbk,sf)}',
-        'else if(sm==3){var st2=clamp(1-Math.abs(j+1-Math.round(P("Ripple Focus")))/Math.max(1,N*sfl),0,1);ss=lerp(st2,sbk,sf)}'
-    ].join("");
-
-    var E_ORIENT = [
-        'var om=Math.round(P("Orientation")),ctr=[0,0,0],ori=[0,0,0];',
-        'function lk(a,b){return length(a,b)<1e-6?[0,0,0]:lookAt(a,b)}',
-        'if(om==2){if(thisComp.numCameras>0){var cm=sub(nul.fromWorld(thisComp.activeCamera.toWorld([0,0,0])),nul.transform.anchorPoint.value);ori=lk(cm,fp)}else ori=[0,0,-nul.transform.zRotation.value]}',
-        'else if(om==3)ori=lk(ctr,fp);else if(om==5)ori=lk(fp,ctr);',
-        'else if(om==4&&dm==3){var t0=pt_(j),a1=pp(t0+.001),a2=pp(t0-.001);ori=[0,0,radiansToDegrees(Math.atan2(a1[1]-a2[1],a1[0]-a2[0]))]}'
-    ].join("");
-
-    function q(s) { return '"' + s + '"'; }
-
-    // groups: [{g:1, effs:[1,2], maps:[1]}]
-    function proxCode(groups) {
-        var s, i, k, g, pr, G;
-        if (!groups || groups.length === 0) {
-            return 'var dR=[0,0,0],mS=1,mO=1,lkT=null,lkB=0,fp=pf;';
-        }
-        s = 'var dP=[0,0,0],dR=[0,0,0],mS=1,mO=1,at=[0,0,0],lkT=null,lkB=0,Rg,Fg,bd,bp,el,ep,dd,ff,dr,mg';
-        for (i = 0; i < groups.length; i++) s += ',f_' + groups[i].g + '=0';
-        s += ';function sm3(t){t=clamp(t,0,1);return t*t*(3-2*t)}';
-        for (i = 0; i < groups.length; i++) {
-            G = groups[i]; g = G.g; pr = 'P' + g + ' ';
-            s += 'if(P(' + q(pr + 'Enable') + ')){Rg=P(' + q(pr + 'Radius') + ');Fg=Math.max(0,P(' + q(pr + 'Falloff') + '));bd=1e9;bp=null;';
-            for (k = 0; k < G.effs.length; k++) {
-                s += 'try{el=nul.effect(' + q(pr + 'Effector ' + G.effs[k]) + ')(1);ep=sub(nul.fromWorld(el.toWorld(el.anchorPoint.value)),nul.transform.anchorPoint.value);dd=length(pf,ep);if(dd<bd){bd=dd;bp=ep}}catch(er){}';
-            }
-            s += 'if(bp){ff=bd<=Rg?1:(Fg>0&&bd<Rg+Fg?1-sm3((bd-Rg)/Fg):0);f_' + g + '=ff;';
-            s += 'if(P(' + q(pr + 'Position Enable') + '))dP=add(dP,lerp(ff,P(' + q(pr + 'Position Min') + '),P(' + q(pr + 'Position Max') + ')));';
-            s += 'if(P(' + q(pr + 'Rotation Enable') + '))dR=add(dR,lerp(ff,P(' + q(pr + 'Rotation Min') + '),P(' + q(pr + 'Rotation Max') + ')));';
-            s += 'if(P(' + q(pr + 'Scale Enable') + '))mS*=lerp(ff,P(' + q(pr + 'Scale Min') + '),P(' + q(pr + 'Scale Max') + '))/100;';
-            s += 'if(P(' + q(pr + 'Opacity Enable') + '))mO*=lerp(ff,P(' + q(pr + 'Opacity Min') + '),P(' + q(pr + 'Opacity Max') + '))/100;';
-            s += 'if(P(' + q(pr + 'Attract Enable') + ')){dr=bd>1e-6?mul(sub(bp,pf),1/bd):[0,0,0];mg=P(' + q(pr + 'Attract Strength') + ')*ff;if(mg>0)mg=Math.min(mg,bd);at=add(at,mul(dr,mg))}';
-            s += 'if(P(' + q(pr + 'Look At Enable') + ')&&lkT==null){lkT=bp;lkB=P(' + q(pr + 'Look At Blend') + ')/100}';
-            s += '}}';
-        }
-        s += 'var fp=add(add(pf,dP),at);';
-        return s;
-    }
-
-    // kind: pos | ori | scl | opa | map ; opts.g / opts.m for map
-    GF.expr = function (kind, groups, opts) {
-        var hasG = groups && groups.length > 0;
-        switch (kind) {
-            case "pos":
-                return E_HEAD + E_LAYOUT + E_DEPTH + proxCode(groups) + 'fp';
-            case "ori":
-                return E_HEAD + E_LAYOUT + E_DEPTH + proxCode(groups) + E_TWIST + E_ORIENT +
-                    'var r=add(add(ori,tw3),dR);if(lkT!=null&&lkB>0)r=lerp(lkB,r,lk(lkT,fp));r';
-            case "scl":
-                if (!hasG) return E_HEAD + E_LAYOUT + E_SCALE + 'mul(value,ss/100)';
-                return E_HEAD + E_LAYOUT + E_DEPTH + proxCode(groups) + E_SCALE + 'mul(value,ss/100*mS)';
-            case "opa":
-                if (!hasG) return 'var nul=effect("GF Link")(1);value*nul.effect("Global Opacity")(1).value/100';
-                return E_HEAD + E_LAYOUT + E_DEPTH + proxCode(groups) + 'value*P("Global Opacity")/100*mO';
-            case "map":
-                return E_HEAD + E_LAYOUT + E_DEPTH + proxCode(groups) +
-                    'lerp(f_' + opts.g + ',P(' + q('P' + opts.g + ' Map' + opts.m + ' Min') + '),P(' + q('P' + opts.g + ' Map' + opts.m + ' Max') + '))';
-        }
-        return "value";
+    var DEF = {
+        layout: 1, cols: 0, gap: 12, radius: 0, rowShift: 0, rot: 0, fit: 1, count: 24,
+        size: 100, zStep: 0, twist: 0, orient: 1, scaleGrad: 0, scaleVar: 0, posRand: 0, shuffle: 0, seed: 1,
+        anim: 2, order: 2, spread: 1.2, dur: 0.6, hold: 1, pulse: 40, exit: 0, morph: 0, moveDur: 1.2
     };
+    var PRESETS = [
+        { name: "Classic Grid", s: { layout: 1, gap: 14, anim: 2, order: 2 } },
+        { name: "Tight Mosaic", s: { layout: 1, gap: 0, anim: 3, order: 4, spread: 1.6 } },
+        { name: "Brick Wall", s: { layout: 1, gap: 8, rowShift: 50, anim: 4, order: 6, spread: 1.4 } },
+        { name: "Ring", s: { layout: 2, gap: 10, anim: 2, order: 1, spread: 1.4 } },
+        { name: "Spiral Galaxy", s: { layout: 3, gap: 6, anim: 2, order: 2, spread: 2 } },
+        { name: "Globe", s: { layout: 4, gap: 10, orient: 2, anim: 2, order: 4, spread: 1.6, count: 80 } },
+        { name: "Tunnel", s: { layout: 5, gap: 12, orient: 3, anim: 7, order: 1, spread: 1.6, count: 80 } },
+        { name: "Wave Carpet", s: { layout: 6, gap: 6, anim: 8, order: 5, spread: 2, pulse: 60, count: 60 } },
+        { name: "Scatter Burst", s: { layout: 7, gap: 20, anim: 6, order: 2, spread: 1.2, count: 40 } },
+        { name: "Stairs", s: { layout: 8, gap: 10, zStep: 160, anim: 4, order: 6, spread: 1.4, count: 36 } },
+        { name: "Grid to Globe (morph)", s: { layout: 1, morph: 4, orient: 1, anim: 2, order: 2, count: 60, hold: 0.6 } },
+        { name: "Ring to Grid (morph)", s: { layout: 2, morph: 1, anim: 2, order: 1, count: 30, hold: 0.6 } }
+    ];
+    function withDefaults(o) { var r = copy(DEF), k; for (k in o) r[k] = o[k]; return r; }
 
-    // ------------------------------------------------------------ grid model
-    function gridsIn(comp) {
-        var out = [], i, L, p;
-        for (i = 1; i <= comp.numLayers; i++) {
-            L = comp.layer(i); p = parade(L);
-            if (p && p.property("Count (auto)")) out.push(L);
+    function saveUser(name, G) {
+        var k, s = [], names = "", arr, i, f = false;
+        for (k in DEF) s.push(k + "=" + G[k]);
+        app.settings.saveSetting(SETTINGS, "p_" + name, s.join(";"));
+        try { if (app.settings.haveSetting(SETTINGS, "names")) names = app.settings.getSetting(SETTINGS, "names"); } catch (e) { }
+        arr = names ? names.split("|") : [];
+        for (i = 0; i < arr.length; i++) if (arr[i] === name) f = true;
+        if (!f) arr.push(name);
+        app.settings.saveSetting(SETTINGS, "names", arr.join("|"));
+    }
+    function loadUser() {
+        var out = [], names = "", arr, i, parts, j, kv, s;
+        try { if (app.settings.haveSetting(SETTINGS, "names")) names = app.settings.getSetting(SETTINGS, "names"); } catch (e) { return out; }
+        arr = names ? names.split("|") : [];
+        for (i = 0; i < arr.length; i++) {
+            if (!arr[i]) continue;
+            try {
+                parts = app.settings.getSetting(SETTINGS, "p_" + arr[i]).split(";"); s = {};
+                for (j = 0; j < parts.length; j++) { kv = parts[j].split("="); if (kv.length > 1) s[kv[0]] = num(kv[1], DEF[kv[0]]); }
+                out.push({ name: arr[i], s: s });
+            } catch (e2) { }
         }
         return out;
     }
 
-    function membersOf(comp, nul) {
-        var m = [], i, L, p, lk, ix;
-        for (i = 1; i <= comp.numLayers; i++) {
-            L = comp.layer(i);
-            if (L === nul) continue;
-            p = parade(L); if (!p) continue;
-            lk = p.property("GF Link");
-            if (lk && lk.property(1).value === nul.index) {
-                ix = p.property("GF Index");
-                m.push({ layer: L, idx: ix ? ix.property(1).value : 9999 });
+    // ------------------------------------------------------------------- layouts
+    // env: {W,H,kH, cw,ch}  cw/ch = native size of one cell (px at 100%).  Positions are offsets from the
+    // comp centre in px.  rz = z rotation (deg).  look = point the layer faces away from (for 3D facing).
+    function autoCols(N, G, px, py, env) {
+        var c = Math.round(Math.sqrt(N * (env.W / env.H) * (py / px)));
+        return clamp(c, 1, N);
+    }
+    function rotXY(p, a) { var c = Math.cos(a), s = Math.sin(a); return [p[0] * c - p[1] * s, p[0] * s + p[1] * c]; }
+
+    GF.layoutRaw = function (L, G, N, env) {
+        var cwE = env.cw * G.size / 100, chE = env.ch * G.size / 100, gp = 1 + G.gap / 100, px = cwE * gp, py = chE * gp, pm = Math.max(px, py);
+        var out = [], i, r = rng(G.seed + L * 31), kH = env.kH, zs = G.zStep * kH, it;
+        function add(x, y, z, rz, look) { out.push({ x: x, y: y, z: z, rz: rz, look: look || null }); }
+        if (L === 1 || L === 6 || L === 8) {
+            var cols = G.cols > 0 ? Math.min(G.cols, N) : autoCols(N, G, px, py, env), rows = Math.ceil(N / cols), c, rw, inRow, off, sh, amp = (G.zStep !== 0 ? Math.abs(zs) : pm * 0.8);
+            for (i = 0; i < N; i++) {
+                c = i % cols; rw = Math.floor(i / cols);
+                inRow = (rw === rows - 1) ? (N - rw * cols) : cols;
+                off = (cols - inRow) / 2;
+                sh = (rw % 2) * (G.rowShift / 100) * px * 0.5;
+                var x = (c + off - (cols - 1) / 2) * px + sh - (rw % 2 ? G.rowShift / 100 * px * 0.25 : 0);
+                var y = (rw - (rows - 1) / 2) * py, z = 0;
+                if (L === 1) z = i * zs;
+                else if (L === 8) z = rw * (G.zStep !== 0 ? zs : py * 0.9);
+                else z = amp * Math.sin(2 * Math.PI * (c / Math.max(1, cols) * 1.5 + rw / Math.max(1, rows) * 0.7));
+                add(x, y, z, 0, null);
+            }
+        } else if (L === 2) {
+            var R = G.radius > 0 ? G.radius * kH : Math.max(pm * N / (2 * Math.PI), pm * 0.6), a;
+            for (i = 0; i < N; i++) {
+                a = 2 * Math.PI * i / N - Math.PI / 2;
+                add(R * Math.cos(a), R * Math.sin(a), i * zs, deg(a) + 90, null);
+            }
+        } else if (L === 3) {
+            var base = pm * 0.56, Rm = G.radius > 0 ? G.radius * kH : base * Math.sqrt(N), cc = Rm / Math.sqrt(Math.max(1, N)), th, rr;
+            for (i = 0; i < N; i++) {
+                th = rad(137.50776405 * i); rr = cc * Math.sqrt(i + 0.5);
+                add(rr * Math.cos(th), rr * Math.sin(th), i * zs, deg(th) + 90, null);
+            }
+        } else if (L === 4) {
+            var Rs = G.radius > 0 ? G.radius * kH : pm * Math.sqrt(N / (4 * Math.PI)) * 1.05, yy, rs, ta;
+            for (i = 0; i < N; i++) {
+                yy = N > 1 ? 1 - 2 * (i + 0.5) / N : 0; rs = Math.sqrt(Math.max(0, 1 - yy * yy)); ta = i * 2.399963229728653;
+                add(Rs * rs * Math.cos(ta), -Rs * yy, Rs * rs * Math.sin(ta), 0, [0, 0, 0]);
+            }
+        } else if (L === 5) {
+            var M = Math.max(3, Math.ceil(Math.sqrt(N) * 1.4)), Rt = G.radius > 0 ? G.radius * kH : Math.max(pm * M / (2 * Math.PI), pm), step = (G.zStep !== 0 ? zs : px * 1.4), k, ix, aa;
+            for (i = 0; i < N; i++) {
+                k = Math.floor(i / M); ix = i % M; aa = 2 * Math.PI * ix / M + rad(G.twist) * k * 0.5;
+                add(Rt * Math.cos(aa), Rt * Math.sin(aa), k * step, deg(aa) + 90, [0, 0, k * step]);
+            }
+        } else {
+            var colsS = G.cols > 0 ? Math.min(G.cols, N) : autoCols(N, G, px, py, env), rowsS = Math.ceil(N / colsS), jx, jy;
+            for (i = 0; i < N; i++) {
+                jx = (r() - 0.5) * 0.9 * px; jy = (r() - 0.5) * 0.9 * py;
+                add(((i % colsS) - (colsS - 1) / 2) * px + jx, (Math.floor(i / colsS) - (rowsS - 1) / 2) * py + jy, (r() - 0.5) * 2 * zs, (r() - 0.5) * 30, null);
             }
         }
-        m.sort(function (a, b) { return a.idx - b.idx; });
-        return m;
-    }
-
-    function maxN(list, re, grp) {
-        var i, mm, best = 0;
-        for (i = 0; i < list.length; i++) { mm = list[i].match(re); if (mm) best = Math.max(best, parseInt(mm[grp], 10)); }
-        return best;
-    }
-
-    // parse proximity structure from the Null's effect names
-    function describe(nul) {
-        var p = parade(nul), names = [], i, mm, groups = {}, order = [], g, G;
-        for (i = 1; i <= p.numProperties; i++) names.push(p.property(i).name);
-        for (i = 0; i < names.length; i++) {
-            mm = names[i].match(/^P(\d+) Enable$/);
-            if (mm) { g = parseInt(mm[1], 10); groups[g] = { g: g, effs: [], maps: [] }; order.push(g); }
-        }
-        order.sort(function (a, b) { return a - b; });
-        for (i = 0; i < names.length; i++) {
-            mm = names[i].match(/^P(\d+) Effector (\d+)$/);
-            if (mm && groups[parseInt(mm[1], 10)]) groups[parseInt(mm[1], 10)].effs.push(parseInt(mm[2], 10));
-            mm = names[i].match(/^P(\d+) Map(\d+) Min$/);
-            if (mm && groups[parseInt(mm[1], 10)]) groups[parseInt(mm[1], 10)].maps.push(parseInt(mm[2], 10));
-        }
-        var out = [];
-        for (i = 0; i < order.length; i++) {
-            G = groups[order[i]];
-            G.effs.sort(function (a, b) { return a - b; });
-            G.maps.sort(function (a, b) { return a - b; });
-            out.push(G);
+        // layout rotation (planar layouts)
+        if ((L === 1 || L === 6 || L === 7 || L === 8) && G.rot !== 0) {
+            for (i = 0; i < out.length; i++) { it = rotXY([out[i].x, out[i].y], rad(G.rot)); out[i].x = it[0]; out[i].y = it[1]; out[i].rz += G.rot; }
         }
         return out;
-    }
+    };
 
-    // map targets live in the Null's comment: lines "P1M2=path/of/matchNames"
-    function readMaps(nul) {
-        var out = {}, lines = String(nul.comment || "").split("\n"), i, mm;
-        for (i = 0; i < lines.length; i++) {
-            mm = lines[i].match(/^(P\d+M\d+)=(.+)$/);
-            if (mm) out[mm[1]] = mm[2];
+    // full item list for one layout (modifiers, facing, fit). Returns [{x,y,z,rz,sc,look,orient3}]
+    GF.items = function (L, G, N, env) {
+        var raw = GF.layoutRaw(L, G, N, env), out = [], i, r = rng(G.seed * 3 + L), d, dmax = 1, it, g, kH = env.kH, perm, j, t, ctr = [0, 0, 0];
+        // shuffle which layer lands where
+        if (G.shuffle && N > 1) {
+            perm = []; for (i = 0; i < N; i++) perm.push(i);
+            var rs = rng(G.seed * 11 + 5);
+            for (i = N - 1; i > 0; i--) { j = Math.floor(rs() * (i + 1)); t = perm[i]; perm[i] = perm[j]; perm[j] = t; }
+            var sh = []; for (i = 0; i < N; i++) sh.push(raw[perm[i]]); raw = sh;
         }
-        return out;
-    }
-    function writeMaps(nul, map) {
-        var k, s = [];
-        for (k in map) { if (map[k]) s.push(k + "=" + map[k]); }
-        nul.comment = s.join("\n");
-    }
-    function walk(L, path) {
-        var parts = path.split("/"), t = L, i;
-        for (i = 0; i < parts.length; i++) { t = t.property(parts[i]); if (!t) return null; }
-        return t;
-    }
-
-    function applyExprs(comp, nul, layers) {
-        var groups = describe(nul), maps = readMaps(nul), i, L, tr, g, m, key, G, prop;
-        var ePos = GF.expr("pos", groups), eOri = GF.expr("ori", groups), eScl = GF.expr("scl", groups), eOpa = GF.expr("opa", groups);
-        for (i = 0; i < layers.length; i++) {
-            L = layers[i]; tr = L.transform;
-            tr.position.expression = ePos;
-            tr.orientation.expression = eOri;
-            tr.scale.expression = eScl;
-            tr.opacity.expression = eOpa;
-            for (g = 0; g < groups.length; g++) {
-                G = groups[g];
-                for (m = 0; m < G.maps.length; m++) {
-                    key = "P" + G.g + "M" + G.maps[m];
-                    if (maps[key]) {
-                        prop = walk(L, maps[key]);
-                        if (prop) prop.expression = GF.expr("map", groups, { g: G.g, m: G.maps[m] });
-                    }
-                }
+        for (i = 0; i < N; i++) { d = Math.sqrt(raw[i].x * raw[i].x + raw[i].y * raw[i].y + raw[i].z * raw[i].z); if (d > dmax) dmax = d; }
+        for (i = 0; i < N; i++) {
+            it = raw[i]; g = G.scaleGrad / 100;
+            d = Math.sqrt(it.x * it.x + it.y * it.y + it.z * it.z) / dmax;
+            var sc = G.size * clamp(1 + g * (d - 0.5) * 2, 0.05, 6) * clamp(1 + (G.scaleVar / 100) * (r() * 2 - 1), 0.05, 6);
+            var px = it.x + (G.posRand ? (r() * 2 - 1) * G.posRand * kH : 0), py = it.y + (G.posRand ? (r() * 2 - 1) * G.posRand * kH : 0), pz = it.z + (G.posRand ? (r() * 2 - 1) * G.posRand * kH * 0.5 : 0);
+            var rz, look = null, ring = (L === 2 || L === 3), tw = G.twist * (N > 1 ? i / (N - 1) : 0);
+            if (G.orient === 1) { rz = (ring || L === 4 || L === 5) ? 0 : it.rz; }
+            else if (ring) { rz = it.rz + (G.orient === 3 ? 180 : 0); }
+            else {
+                rz = (L === 1 || L === 6 || L === 7 || L === 8) ? it.rz : 0;
+                look = it.look ? [it.look[0], it.look[1], it.look[2]] : [0, 0, 0];
+                if (G.orient === 3) look = [2 * px - look[0], 2 * py - look[1], 2 * pz - look[2]];
             }
+            if (L !== 5) rz += tw;
+            out.push({ x: px, y: py, z: pz, rz: rz, sc: sc, look: look });
         }
-    }
-
-    function linkLayer(nul, L, idx) {
-        var p = parade(L), a = p.property("GF Link"), b = p.property("GF Index");
-        if (!a) { a = p.addProperty(FX.L); a.name = "GF Link"; }
-        a.property(1).setValue(nul.index);
-        if (!b) { b = p.addProperty(FX.s); b.name = "GF Index"; }
-        b.property(1).setValue(idx);
-        L.threeDLayer = true;
-        L.parent = nul;
-    }
-
-    function unlinkLayer(L, groups, maps) {
-        var tr = L.transform, p = parade(L), f, k, prop;
-        tr.position.expression = ""; tr.orientation.expression = "";
-        tr.scale.expression = ""; tr.opacity.expression = "";
-        if (maps) { for (k in maps) { prop = walk(L, maps[k]); if (prop) prop.expression = ""; } }
-        f = p.property("GF Link"); if (f) f.remove();
-        f = p.property("GF Index"); if (f) f.remove();
-        L.parent = null;
-    }
-
-    function uniqueGridName(comp) {
-        var best = 0, i, mm, L;
-        for (i = 1; i <= comp.numLayers; i++) {
-            L = comp.layer(i); mm = L.name.match(/^GF Grid (\d+)$/);
-            if (mm) best = Math.max(best, parseInt(mm[1], 10));
-        }
-        return GRID_PREFIX + (best + 1);
-    }
-
-    function resync(comp, nul) {
-        var m = membersOf(comp, nul), i;
-        for (i = 0; i < m.length; i++) m[i].layer.property("ADBE Effect Parade").property("GF Index").property(1).setValue(i + 1);
-        setCtl(nul, "Count (auto)", Math.max(1, m.length));
-        return m;
-    }
-
-    // ----------------------------------------------------------- operations
-    GF.createGrid = function (comp, modeIdx, layers) {
-        var i, nul, L, usable = [], c;
-        for (i = 0; i < layers.length; i++) {
-            L = layers[i];
-            if (isCamLight(L)) continue;
-            if (parade(L) && (parade(L).property("GF Link") || parade(L).property("Count (auto)"))) continue;
-            if (L.name.indexOf("GF Effector") === 0) continue;
-            usable.push(L);
-        }
-        if (usable.length === 0) throw new Error("Select at least one (non-camera/light) layer that is not already in a grid.");
-        nul = comp.layers.addNull();
-        nul.name = uniqueGridName(comp);
-        nul.threeDLayer = true;
-        nul.label = 11;
-        nul.transform.position.setValue([comp.width / 2, comp.height / 2, 0]);
-        for (i = 0; i < CTRL.length; i++) {
-            c = CTRL[i];
-            addCtl(nul, c[0], c[1], c[2], c[3]);
-        }
-        setCtl(nul, "Mode", modeIdx);
-        setCtl(nul, "Columns", Math.max(1, Math.ceil(Math.sqrt(usable.length))));
-        setCtl(nul, "Count (auto)", usable.length);
-        if (modeIdx === 4 || modeIdx === 5) setCtl(nul, "Orientation", 3);
-        for (i = 0; i < usable.length; i++) linkLayer(nul, usable[i], i + 1);
-        applyExprs(comp, nul, usable);
-        return { nul: nul, layers: usable };
-    };
-
-    GF.addToGrid = function (comp, nul, layers) {
-        var m = membersOf(comp, nul), n = m.length, i, L, add = [];
-        for (i = 0; i < layers.length; i++) {
-            L = layers[i];
-            if (L === nul || isCamLight(L) || L.name.indexOf("GF Effector") === 0) continue;
-            if (parade(L) && (parade(L).property("GF Link") || parade(L).property("Count (auto)"))) continue;
-            n++; linkLayer(nul, L, n); add.push(L);
-        }
-        setCtl(nul, "Count (auto)", Math.max(1, n));
-        applyExprs(comp, nul, add);
-        return add.length;
-    };
-
-    GF.removeFromGrid = function (comp, nul, layer) {
-        unlinkLayer(layer, describe(nul), readMaps(nul));
-        resync(comp, nul);
-    };
-
-    GF.replaceInGrid = function (comp, nul, oldLayer, newLayer) {
-        var idx = fxVal(oldLayer, "GF Index");
-        unlinkLayer(oldLayer, describe(nul), readMaps(nul));
-        linkLayer(nul, newLayer, idx);
-        applyExprs(comp, nul, [newLayer]);
-        resync(comp, nul);
-    };
-
-    GF.move = function (comp, nul, layer, dir) {
-        var m = membersOf(comp, nul), i, j, a, b, pa, pb;
-        for (i = 0; i < m.length; i++) { if (m[i].layer === layer) break; }
-        j = i + dir;
-        if (i >= m.length || j < 0 || j >= m.length) return false;
-        a = m[i].layer; b = m[j].layer;
-        pa = parade(a).property("GF Index").property(1); pb = parade(b).property("GF Index").property(1);
-        var t = pa.value; pa.setValue(pb.value); pb.setValue(t);
-        return true;
-    };
-
-    // Layer Control .value is a layer INDEX when read from a script
-    function layerOfFx(nul, f) {
-        var v = f.property(1).value, c = nul.containingComp;
-        return (v > 0 && v <= c.numLayers) ? c.layer(v) : null;
-    }
-    function effectorLayers(nul) {
-        var p = parade(nul), out = [], i, f, L;
-        for (i = 1; i <= p.numProperties; i++) {
-            f = p.property(i);
-            if (/^P\d+ Effector \d+$/.test(f.name)) { L = layerOfFx(nul, f); if (L && L !== nul) out.push(L); }
-        }
+        // fit to frame (planar extents)
+        if (G.fit) GF.fit(out, env, G);
         return out;
-    }
-
-    GF.deleteGrid = function (comp, nul) {
-        var m = membersOf(comp, nul), maps = readMaps(nul), i, eff = effectorLayers(nul);
-        for (i = 0; i < m.length; i++) unlinkLayer(m[i].layer, null, maps);
-        for (i = 0; i < eff.length; i++) { try { eff[i].remove(); } catch (e) { } }
-        nul.remove();
     };
 
-    GF.duplicateGrid = function (comp, nul) {
-        var m = membersOf(comp, nul), i, newNul, dups = [], d;
-        for (i = 0; i < m.length; i++) { d = m[i].layer.duplicate(); dups.push({ layer: d, idx: m[i].idx }); }
-        newNul = nul.duplicate();
-        newNul.name = uniqueGridName(comp);
-        for (i = 0; i < dups.length; i++) linkLayer(newNul, dups[i].layer, dups[i].idx);
-        var ls = [];
-        for (i = 0; i < dups.length; i++) ls.push(dups[i].layer);
-        applyExprs(comp, newNul, ls);
-        resync(comp, newNul);
-        return newNul;
-    };
-
-    GF.changeMode = function (nul, modeIdx) {
-        setCtl(nul, "Mode", modeIdx);
-        if (modeIdx === 4) setCtl(nul, "Orientation", 3);
-    };
-
-    // ---- proximity
-    function makeEffector(comp, nul, name, radius) {
-        var s = comp.layers.addShape(), grp, c, el, st;
-        s.name = name;
-        grp = s.property("ADBE Root Vectors Group").addProperty("ADBE Vector Group");
-        c = grp.property("ADBE Vectors Group");
-        el = c.addProperty("ADBE Vector Shape - Ellipse");
-        el.property("ADBE Vector Ellipse Size").setValue([radius * 2, radius * 2]);
-        st = c.addProperty("ADBE Vector Graphic - Stroke");
-        st.property("ADBE Vector Stroke Color").setValue([1, 0.45, 0.1]);
-        st.property("ADBE Vector Stroke Width").setValue(3);
-        s.threeDLayer = true;
-        s.guideLayer = true;
-        s.transform.position.setValue([comp.width / 2, comp.height / 2, 0]);
-        return s;
-    }
-
-    GF.addGroup = function (comp, nul) {
-        var names = [], p = parade(nul), i, g, k, eff;
-        for (i = 1; i <= p.numProperties; i++) names.push(p.property(i).name);
-        g = maxN(names, /^P(\d+) Enable$/, 1) + 1;
-        for (i = 0; i < PCTRL.length; i++) addCtl(nul, "P" + g + " " + PCTRL[i][0], PCTRL[i][1], PCTRL[i][2], PCTRL[i][3]);
-        GF.addEffector(comp, nul, g);
-        applyExprs(comp, nul, (function () { var a = membersOf(comp, nul), o = [], i2; for (i2 = 0; i2 < a.length; i2++) o.push(a[i2].layer); return o; })());
-        return g;
-    };
-
-    GF.addEffector = function (comp, nul, g) {
-        var names = [], p = parade(nul), i, k, eff, f;
-        for (i = 1; i <= p.numProperties; i++) names.push(p.property(i).name);
-        var best = 0, mm;
-        for (i = 0; i < names.length; i++) { mm = names[i].match(new RegExp("^P" + g + " Effector (\\d+)$")); if (mm) best = Math.max(best, parseInt(mm[1], 10)); }
-        k = best + 1;
-        eff = makeEffector(comp, nul, "GF Effector " + g + "." + k, num(fxVal(nul, "P" + g + " Radius"), 200));
-        f = addFx(nul, "L", "P" + g + " Effector " + k);
-        f.property(1).setValue(eff.index);
-        eff.moveToBeginning();
-        // re-point after the index shift
-        f.property(1).setValue(eff.index);
-        if (best > 0) GF.refreshGrid(comp, nul);
+    GF.fit = function (items, env, G) {
+        var i, it, hw, hh, ex = 0, ey = 0, cwN = env.cw / 100, chN = env.ch / 100, k, availW = env.W * 0.88, availH = env.H * 0.88;
+        for (i = 0; i < items.length; i++) {
+            it = items[i];
+            hw = cwN * it.sc / 2; hh = chN * it.sc / 2;
+            ex = Math.max(ex, Math.abs(it.x) + hw); ey = Math.max(ey, Math.abs(it.y) + hh);
+        }
+        if (ex < 1 || ey < 1) return 1;
+        k = Math.min(availW / (2 * ex), availH / (2 * ey));
+        for (i = 0; i < items.length; i++) {
+            items[i].x *= k; items[i].y *= k; items[i].z *= k; items[i].sc *= k;
+            if (items[i].look) { items[i].look = [items[i].look[0] * k, items[i].look[1] * k, items[i].look[2] * k]; }
+        }
         return k;
     };
 
-    GF.refreshGrid = function (comp, nul) {
-        var a = membersOf(comp, nul), o = [], i;
-        for (i = 0; i < a.length; i++) o.push(a[i].layer);
-        applyExprs(comp, nul, o);
+    // rank of every item for an order mode
+    GF.ranks = function (order, A, seed) {
+        var N = A.length, m = [], idx = [], i, cx = 0, cy = 0, r = rng(seed * 7 + 3), d, rank = [];
+        for (i = 0; i < N; i++) { cx += A[i].x; cy += A[i].y; idx.push(i); }
+        cx /= Math.max(1, N); cy /= Math.max(1, N);
+        for (i = 0; i < N; i++) {
+            d = Math.sqrt((A[i].x - cx) * (A[i].x - cx) + (A[i].y - cy) * (A[i].y - cy));
+            m.push(order === 1 ? i : order === 2 ? d : order === 3 ? -d : order === 4 ? r() : order === 5 ? A[i].x : order === 6 ? A[i].y : order === 7 ? A[i].x + A[i].y : -i);
+        }
+        idx.sort(function (a, b) { return (m[a] - m[b]) || (a - b); });
+        for (i = 0; i < N; i++) rank[idx[i]] = i;
+        return rank;
     };
 
-    function removeFxByPrefix(nul, re) {
-        var p = parade(nul), i;
-        for (i = p.numProperties; i >= 1; i--) { if (re.test(p.property(i).name)) p.property(i).remove(); }
+    // ------------------------------------------------------------ animation plan
+    // entrance state at progress u (0 hidden ... 1 settled): scale multiplier, opacity, offsets
+    function entState(anim, u, it, kH) {
+        var e = smooth(u), s = { m: 1, op: 100, dx: 0, dy: 0, dz: 0, drz: 0 };
+        if (anim === 2) { s.m = u < 0.65 ? lerp(0, 1.12, smooth(u / 0.65)) : lerp(1.12, 1, smooth((u - 0.65) / 0.35)); s.op = Math.min(100, u / 0.25 * 100); }
+        else if (anim === 3) { s.op = u * 100; }
+        else if (anim === 4) { s.dy = (1 - e) * 90 * kH; s.op = Math.min(100, u / 0.4 * 100); }
+        else if (anim === 5) { s.drz = -180 * (1 - e); s.m = e; s.op = Math.min(100, u / 0.3 * 100); }
+        else if (anim === 6) { s.dx = it.x * 1.8 * (1 - e); s.dy = it.y * 1.8 * (1 - e); s.op = Math.min(100, u / 0.3 * 100); }
+        else if (anim === 7) { s.dz = 1500 * kH * (1 - e); s.op = Math.min(100, u / 0.4 * 100); }
+        return s;
+    }
+    var SAMPLES = [0, 0.25, 0.65, 1];
+
+    function pushKey(list, t, v) {
+        var last = list.length ? list[list.length - 1] : null;
+        if (last && t <= last[0]) t = last[0] + 0.001;
+        list.push([t, v]);
+    }
+    function varies(list) {
+        var i, j;
+        for (i = 1; i < list.length; i++) {
+            if (list[i][1].length) { for (j = 0; j < list[i][1].length; j++) if (Math.abs(list[i][1][j] - list[0][1][j]) > 1e-6) return true; }
+            else if (Math.abs(list[i][1] - list[0][1]) > 1e-6) return true;
+        }
+        return false;
     }
 
-    GF.deleteGroup = function (comp, nul, g) {
-        var p = parade(nul), i, f, L, maps = readMaps(nul), key, members = membersOf(comp, nul), j, prop, kill = [];
-        for (i = 1; i <= p.numProperties; i++) {
-            f = p.property(i);
-            if (new RegExp("^P" + g + " Effector \\d+$").test(f.name)) { L = layerOfFx(nul, f); if (L) kill.push(L); }
-        }
-        for (i = 0; i < kill.length; i++) { try { kill[i].remove(); } catch (e) { } }
-        for (key in maps) {
-            if (key.indexOf("P" + g + "M") === 0) {
-                for (j = 0; j < members.length; j++) { prop = walk(members[j].layer, maps[key]); if (prop) prop.expression = ""; }
-                maps[key] = null;
+    // A = final layout, B = morph target (or null). Returns per-item key lists + timing.
+    GF.plan = function (G, A, B, t0, kH) {
+        var N = A.length, rk = GF.ranks(G.order, A, G.seed), items = [], i, k, u, st, delay, ph, D = G.dur, sp = G.spread, ent = G.anim >= 2 && G.anim <= 7, pulse = G.anim === 8;
+        var entEnd = (ent || pulse) ? t0 + sp + D : t0;
+        var mStart = B ? ((ent || pulse) ? entEnd + G.hold : t0) : entEnd;
+        var mEnd = B ? mStart + sp + G.moveDur : entEnd;
+        var xStart = ((B || ent || pulse) ? mEnd + (G.exit || B ? G.hold : 0) : t0);
+        var end = G.exit && (ent) ? xStart + sp + D : mEnd;
+        var fin = B ? B : A;
+        for (i = 0; i < N; i++) {
+            ph = N > 1 ? rk[i] / (N - 1) : 0; delay = ph * sp;
+            var pos = [], sc = [], rot = [], op = [], a = A[i], b = fin[i], t, t2, e2;
+            if (ent) {
+                for (k = 0; k < SAMPLES.length; k++) {
+                    u = SAMPLES[k]; st = entState(G.anim, u, a, kH); t = t0 + delay + D * u;
+                    pushKey(pos, t, [a.x + st.dx, a.y + st.dy, a.z + st.dz]); pushKey(sc, t, a.sc * st.m); pushKey(rot, t, a.rz + st.drz); pushKey(op, t, st.op);
+                }
+            } else if (pulse) {
+                var tp = t0 + delay, hd = D / 2;
+                pushKey(pos, tp, [a.x, a.y, a.z]); pushKey(sc, tp, a.sc); pushKey(rot, tp, a.rz); pushKey(op, tp, 100);
+                pushKey(pos, tp + hd, [a.x, a.y, a.z - G.pulse * 3 * kH]); pushKey(sc, tp + hd, a.sc * (1 + G.pulse / 100)); pushKey(rot, tp + hd, a.rz); pushKey(op, tp + hd, 100);
+                pushKey(pos, tp + D, [a.x, a.y, a.z]); pushKey(sc, tp + D, a.sc); pushKey(rot, tp + D, a.rz); pushKey(op, tp + D, 100);
             }
-        }
-        writeMaps(nul, maps);
-        removeFxByPrefix(nul, new RegExp("^P" + g + " "));
-        GF.refreshGrid(comp, nul);
-    };
-
-    GF.deleteEffector = function (comp, nul, g, k) {
-        var f = parade(nul).property("P" + g + " Effector " + k), L;
-        if (!f) return;
-        L = layerOfFx(nul, f);
-        f.remove();
-        if (L) { try { L.remove(); } catch (e) { } }
-        GF.refreshGrid(comp, nul);
-    };
-
-    GF.linkCustom = function (comp, nul, g, prop) {
-        var members = membersOf(comp, nul), parts = [], d, t, kind, def, key, m, groups, maps, i, tgtp;
-        if (!prop || prop.propertyType !== PropertyType.PROPERTY) throw new Error("Select a single property (in the timeline) on one of the grid layers.");
-        for (d = prop.propertyDepth; d >= 1; d--) parts.push(prop.propertyGroup(d).matchName);
-        parts.push(prop.matchName);
-        t = prop.propertyValueType;
-        if (t === PropertyValueType.OneD) kind = "s";
-        else if (t === PropertyValueType.TwoD || t === PropertyValueType.TwoD_SPATIAL) kind = "p2";
-        else if (t === PropertyValueType.ThreeD || t === PropertyValueType.ThreeD_SPATIAL) kind = "p3";
-        else if (t === PropertyValueType.COLOR) kind = "col";
-        else throw new Error("That property type cannot be mapped (use number, point, 3D or colour properties).");
-        def = prop.value;
-        var names = [], p = parade(nul);
-        for (i = 1; i <= p.numProperties; i++) names.push(p.property(i).name);
-        m = 0;
-        for (i = 0; i < names.length; i++) {
-            var mm = names[i].match(new RegExp("^P" + g + " Map(\\d+) Min$"));
-            if (mm) m = Math.max(m, parseInt(mm[1], 10));
-        }
-        m++;
-        addCtl(nul, "P" + g + " Map" + m + " Min", kind, def);
-        addCtl(nul, "P" + g + " Map" + m + " Max", kind, def);
-        maps = readMaps(nul);
-        maps["P" + g + "M" + m] = parts.join("/");
-        writeMaps(nul, maps);
-        GF.refreshGrid(comp, nul);
-        return m;
-    };
-
-    GF.deleteMap = function (comp, nul, g, m) {
-        var maps = readMaps(nul), key = "P" + g + "M" + m, members = membersOf(comp, nul), j, prop;
-        if (maps[key]) {
-            for (j = 0; j < members.length; j++) { prop = walk(members[j].layer, maps[key]); if (prop) prop.expression = ""; }
-            maps[key] = null;
-            writeMaps(nul, maps);
-        }
-        removeFxByPrefix(nul, new RegExp("^P" + g + " Map" + m + " (Min|Max)$"));
-    };
-
-    // ---- bake: freeze expressions into values (1 time) or keyframes (range)
-    GF.bake = function (comp, nul, t0, t1, stepFrames) {
-        var members = membersOf(comp, nul), maps = readMaps(nul), i, j, k, L, props, prop, times, vals, key, pp, fd = comp.frameDuration, t, baked = 0;
-        times = [];
-        if (t1 === null || t1 <= t0) times.push(t0);
-        else { for (t = t0; t <= t1 + 1e-6; t += Math.max(1, stepFrames) * fd) times.push(t); }
-        for (i = 0; i < members.length; i++) {
-            L = members[i].layer;
-            props = [L.transform.position, L.transform.orientation, L.transform.scale, L.transform.opacity];
-            for (key in maps) { pp = walk(L, maps[key]); if (pp) props.push(pp); }
-            for (j = 0; j < props.length; j++) {
-                prop = props[j];
-                if (!prop.expressionEnabled) continue;
-                vals = [];
-                for (k = 0; k < times.length; k++) vals.push(prop.valueAtTime(times[k], false));
-                prop.expression = "";
-                while (prop.numKeys > 0) prop.removeKey(1);
-                if (times.length === 1) prop.setValue(vals[0]);
-                else prop.setValuesAtTimes(times, vals);
-                baked++;
+            if (B) {
+                t = mStart + delay; t2 = t + G.moveDur;
+                pushKey(pos, t, [a.x, a.y, a.z]); pushKey(sc, t, a.sc); pushKey(rot, t, a.rz); pushKey(op, t, 100);
+                pushKey(pos, t2, [b.x, b.y, b.z]); pushKey(sc, t2, b.sc); pushKey(rot, t2, b.rz); pushKey(op, t2, 100);
             }
-            var p = parade(L), f;
-            f = p.property("GF Link"); if (f) f.remove();
-            f = p.property("GF Index"); if (f) f.remove();
-        }
-        return baked;
-    };
-
-    // ---- stress test (real timing inside AE)
-    GF.stress = function (sizes) {
-        sizes = sizes || [100, 500];
-        var comp = app.project.items.addComp("GF_stress_tmp", 1920, 1080, 1, 5, 30), report = [], solids = [], m, s, n, t, i, L, pass, bad;
-        var cfgs = [["Rectangular", 1], ["Radial", 2], ["Path", 3], ["Spherical", 4], ["Morph", 5]];
-        try {
-            for (s = 0; s < sizes.length; s++) {
-                for (m = 0; m < cfgs.length; m++) {
-                    while (comp.numLayers > 0) comp.layer(1).remove();
-                    n = sizes[s];
-                    var sol = comp.layers.addSolid([1, 1, 1], "gf", 40, 40, 1), src = sol.source, layers = [sol];
-                    solids.push(src);
-                    for (i = 1; i < n; i++) layers.push(comp.layers.add(src));
-                    t = now();
-                    var res = GF.createGrid(comp, cfgs[m][1], layers);
-                    if (cfgs[m][1] === 5) { setCtl(res.nul, "Transition", 1); }
-                    var tb = now() - t;
-                    t = now(); bad = 0;
-                    for (i = 0; i < res.layers.length; i++) {
-                        var tr = res.layers[i].transform, pv = tr.position.valueAtTime(0.5, false);
-                        tr.orientation.valueAtTime(0.5, false); tr.scale.valueAtTime(0.5, false); tr.opacity.valueAtTime(0.5, false);
-                        if (tr.position.expressionError !== "" || tr.orientation.expressionError !== "" || tr.scale.expressionError !== "" || tr.opacity.expressionError !== "") bad++;
-                        else if (isNaN(pv[0]) || isNaN(pv[1]) || isNaN(pv[2])) bad++;
-                    }
-                    var te = now() - t;
-                    pass = (bad === 0);
-                    report.push((pass ? "PASS " : "FAIL ") + cfgs[m][0] + " x" + n + "  build " + tb + " ms, eval " + te + " ms" + (bad ? ", " + bad + " bad layers" : ""));
+            if (G.exit && ent) {
+                for (k = SAMPLES.length - 1; k >= 0; k--) {
+                    u = SAMPLES[k]; st = entState(G.anim, u, b, kH); e2 = xStart + delay + D * (1 - u);
+                    pushKey(pos, e2, [b.x + st.dx, b.y + st.dy, b.z + st.dz]); pushKey(sc, e2, b.sc * st.m); pushKey(rot, e2, b.rz + st.drz); pushKey(op, e2, st.op);
                 }
             }
-            // proximity + custom map + bake
-            while (comp.numLayers > 0) comp.layer(1).remove();
-            var sol2 = comp.layers.addSolid([1, 1, 1], "gf", 40, 40, 1), src2 = sol2.source, ly = [sol2];
-            solids.push(src2);
-            for (i = 1; i < 200; i++) ly.push(comp.layers.add(src2));
-            var r2 = GF.createGrid(comp, 1, ly);
-            var g = GF.addGroup(comp, r2.nul);
-            GF.addEffector(comp, r2.nul, g);
-            setCtl(r2.nul, "P" + g + " Position Enable", 1);
-            setCtl(r2.nul, "P" + g + " Attract Enable", 1);
-            setCtl(r2.nul, "P" + g + " Look At Enable", 1);
-            t = now(); bad = 0;
-            for (i = 0; i < r2.layers.length; i++) {
-                var tr2 = r2.layers[i].transform; tr2.position.valueAtTime(0, false); tr2.orientation.valueAtTime(0, false); tr2.scale.valueAtTime(0, false); tr2.opacity.valueAtTime(0, false);
-                if (tr2.position.expressionError !== "" || tr2.orientation.expressionError !== "" || tr2.scale.expressionError !== "" || tr2.opacity.expressionError !== "") bad++;
-            }
-            report.push((bad === 0 ? "PASS " : "FAIL ") + "Proximity 200 layers, 2 effectors, eval " + (now() - t) + " ms");
-            t = now();
-            var nb = GF.bake(comp, r2.nul, 0, null, 1);
-            report.push((nb > 0 ? "PASS " : "FAIL ") + "Bake current frame: " + nb + " properties, " + (now() - t) + " ms");
-        } catch (e) {
-            report.push("ERROR " + e.toString() + (e.line ? " (line " + e.line + ")" : ""));
-        } finally {
-            comp.remove();
-            for (i = 0; i < solids.length; i++) { try { solids[i].remove(); } catch (e2) { } }
+            items.push({ pos: varies(pos) ? pos : [], sc: varies(sc) ? sc : [], rot: varies(rot) ? rot : [], op: varies(op) ? op : [], delay: delay });
         }
-        var okc = 0;
-        for (i = 0; i < report.length; i++) if (report[i].indexOf("PASS") === 0) okc++;
-        report.push("");
-        report.push(okc + " / " + (report.length - 1) + " checks passed. Temp comp removed.");
-        return report.join("\n");
+        return { items: items, end: end, t0: t0, rank: rk, A: A, B: B, entEnd: entEnd, mStart: mStart, moveDur: G.moveDur };
     };
 
-    // ------------------------------------------------------------------- UI
-    function activeComp() {
-        var c = app.project.activeItem;
-        return isComp(c) ? c : null;
+    function evalKeys(list, t) {
+        var i, a, b, f, v, j;
+        if (t <= list[0][0]) return list[0][1];
+        if (t >= list[list.length - 1][0]) return list[list.length - 1][1];
+        for (i = 1; i < list.length; i++) {
+            if (t <= list[i][0]) {
+                a = list[i - 1]; b = list[i]; f = smooth((t - a[0]) / Math.max(1e-6, b[0] - a[0]));
+                if (a[1].length) { v = []; for (j = 0; j < a[1].length; j++) v.push(lerp(a[1][j], b[1][j], f)); return v; }
+                return lerp(a[1], b[1], f);
+            }
+        }
+        return list[list.length - 1][1];
+    }
+    // state of every item at time t (what the keyframes will produce)
+    GF.stateAt = function (plan, t) {
+        var out = [], i, it, A = plan.A, fin = plan.B ? plan.B : plan.A, p, s, r, o, a;
+        for (i = 0; i < A.length; i++) {
+            it = plan.items[i]; a = fin[i];
+            p = it.pos.length ? evalKeys(it.pos, t) : [a.x, a.y, a.z];
+            s = it.sc.length ? evalKeys(it.sc, t) : a.sc;
+            r = it.rot.length ? evalKeys(it.rot, t) : a.rz;
+            o = it.op.length ? evalKeys(it.op, t) : 100;
+            out.push({ x: p[0], y: p[1], z: p[2], sc: s, rz: r, op: o });
+        }
+        return out;
+    };
+
+    // --------------------------------------------------------------- AE helpers
+    function ease(prop, idx, infl) {
+        var d = 1, a = [], b = [], i, v, spatial = false;
+        try {
+            try { v = prop.value; d = (v && v.length) ? v.length : 1; } catch (e0) { d = 1; }
+            try { spatial = (prop.propertyValueType === PropertyValueType.TwoD_SPATIAL || prop.propertyValueType === PropertyValueType.ThreeD_SPATIAL); } catch (e1) { }
+            if (spatial) d = 1;
+            for (i = 0; i < d; i++) { a.push(new KeyframeEase(0, infl)); b.push(new KeyframeEase(0, infl)); }
+            prop.setTemporalEaseAtKey(idx, a, b);
+        } catch (e) { }
+    }
+    function clearKeys(prop) { var g = 0; try { while (prop.numKeys > 0 && g++ < 5000) prop.removeKey(1); } catch (e) { } }
+    function writeKeys(prop, list, conv) {
+        var times = [], vals = [], i;
+        if (!list.length) return;
+        for (i = 0; i < list.length; i++) { times.push(list[i][0]); vals.push(conv ? conv(list[i][1]) : list[i][1]); }
+        try { prop.setValuesAtTimes(times, vals); }
+        catch (e) { for (i = 0; i < times.length; i++) prop.setValueAtTime(times[i], vals[i]); }
+        for (i = 1; i <= list.length; i++) ease(prop, i, 55);
+    }
+    function ensureCamera(comp) {
+        var i, L, cam, zoom = comp.width * 50 / 36;
+        for (i = 1; i <= comp.numLayers; i++) { L = comp.layer(i); if (L instanceof CameraLayer) return L; }
+        cam = comp.layers.addCamera("GF Camera", [comp.width / 2, comp.height / 2]);
+        try { cam.property("ADBE Camera Options Group").property("ADBE Camera Zoom").setValue(zoom); } catch (e) { }
+        try { cam.property("ADBE Transform Group").property("ADBE Position").setValue([comp.width / 2, comp.height / 2, -zoom]); } catch (e2) { }
+        return cam;
+    }
+    function usable(L) { return !(L instanceof CameraLayer) && !(L instanceof LightLayer) && !(L.nullLayer && L.name.indexOf("Grid ") === 0); }
+
+    // orientation that makes the layer FACE AWAY from `target` (front toward the viewer side). Uses
+    // After Effects' own lookAt through a throw-away expression so the sign conventions are exact.
+    function orientationFor(L, p, target) {
+        var tr = L.property("ADBE Transform Group"), o = tr.property("ADBE Orientation"), v = null, dx = target[0] - p[0], dy = target[1] - p[1], dz = target[2] - p[2];
+        if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) < 1e-6) return [0, 0, 0];
+        try {
+            o.expression = "lookAt([" + p[0] + "," + p[1] + "," + p[2] + "],[" + target[0] + "," + target[1] + "," + target[2] + "])";
+            v = o.valueAtTime(0, false);
+            o.expression = "";
+        } catch (e) { try { o.expression = ""; } catch (e2) { } v = null; }
+        if (!v || v.length !== 3 || v[0] !== v[0]) {
+            v = [deg(Math.atan2(-dy, Math.sqrt(dx * dx + dz * dz))), deg(Math.atan2(dx, dz)), 0];
+        }
+        return v;
     }
 
-    function undoable(name, fn) {
-        app.beginUndoGroup(name);
-        try { return fn(); }
-        catch (e) { alert(TITLE + ": " + e.toString()); return null; }
-        finally { app.endUndoGroup(); }
+    function measure(L) {
+        var r, w = 100, h = 100;
+        try { r = L.sourceRectAtTime(0, false); if (r.width > 0 && r.height > 0) return { w: r.width, h: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; } catch (e) { }
+        try { w = L.width; h = L.height; } catch (e2) { }
+        return { w: w, h: h, cx: w / 2, cy: h / 2 };
     }
 
+    function gridNull(comp, layers) {
+        var i, p = null, same = true, n, best = 0, mm;
+        for (i = 0; i < layers.length; i++) {
+            if (!layers[i].parent || layers[i].parent.name.indexOf("Grid ") !== 0) { same = false; break; }
+            if (p === null) p = layers[i].parent; else if (p !== layers[i].parent) { same = false; break; }
+        }
+        if (same && p) return p;
+        for (i = 1; i <= comp.numLayers; i++) { mm = comp.layer(i).name.match(/^Grid (\d+)$/); if (mm) best = Math.max(best, parseInt(mm[1], 10)); }
+        n = comp.layers.addNull();
+        n.name = "Grid " + (best + 1);
+        n.label = 11;
+        n.property("ADBE Transform Group").property("ADBE Anchor Point").setValue([0, 0, 0]);
+        n.property("ADBE Transform Group").property("ADBE Position").setValue([comp.width / 2, comp.height / 2, 0]);
+        return n;
+    }
+
+    function placeholders(comp, N) {
+        var out = [], i, s, c, hue;
+        for (i = 0; i < N; i++) {
+            hue = N > 1 ? i / (N - 1) : 0;
+            c = [0.18 + 0.22 * hue, 0.45 + 0.3 * (1 - hue), 0.95 - 0.35 * hue];
+            s = comp.layers.addSolid(c, "Cell " + (i + 1), 120, 120, 1);
+            out.push(s);
+        }
+        return out;
+    }
+
+    // Build (or rebuild) a grid on layers. Returns {nul, layers, plan, warnings}
+    GF.build = function (comp, layers, G, opts) {
+        var o = opts || {}, warn = [], N, i, L, m, tot = { w: 0, h: 0 }, env, A, B = null, plan, nul, need3D, t0, kH = comp.height / 1080, pos, tr, sc3, k, st, ori, dims;
+        var usableL = [];
+        for (i = 0; i < layers.length; i++) if (usable(layers[i])) usableL.push(layers[i]);
+        if (!usableL.length) usableL = placeholders(comp, Math.max(1, Math.round(G.count)));
+        N = usableL.length;
+        // anchor at the centre of every layer so cells sit on their grid points
+        var ms = [];
+        for (i = 0; i < N; i++) {
+            m = measure(usableL[i]); ms.push(m); tot.w += m.w; tot.h += m.h;
+            try { usableL[i].property("ADBE Transform Group").property("ADBE Anchor Point").setValue(usableL[i].threeDLayer ? [m.cx, m.cy, 0] : [m.cx, m.cy]); } catch (e) { }
+        }
+        env = { W: comp.width, H: comp.height, kH: kH, cw: tot.w / N, ch: tot.h / N };
+        A = GF.items(G.layout, G, N, env);
+        if (G.morph > 0) B = GF.items(G.morph, G, N, env);
+        t0 = (o.start !== undefined && o.start !== null) ? o.start : comp.time;
+        plan = GF.plan(G, A, B, t0, kH);
+        need3D = false;
+        var all = B ? A.concat(B) : A;
+        for (i = 0; i < all.length; i++) { if (Math.abs(all[i].z) > 0.5 || all[i].look) need3D = true; }
+        if (G.anim === 7 || G.anim === 8) need3D = true;
+        nul = gridNull(comp, usableL);
+        nul.threeDLayer = need3D;
+        if (need3D) ensureCamera(comp);
+        for (i = 0; i < N; i++) {
+            L = usableL[i]; tr = L.property("ADBE Transform Group");
+            L.parent = nul;
+            if (need3D) L.threeDLayer = true;
+            var is3 = L.threeDLayer;
+            var pP = tr.property("ADBE Position"), pS = tr.property("ADBE Scale"), pR = tr.property("ADBE Rotate Z"), pO = tr.property("ADBE Opacity");
+            clearKeys(pP); clearKeys(pS); clearKeys(pR); clearKeys(pO);
+            try { pP.expression = ""; pS.expression = ""; pR.expression = ""; pO.expression = ""; } catch (e) { }
+            var hold = plan.items[i];
+            var s0 = function (s) { return is3 ? [s, s, s] : [s, s]; };
+            var p0 = function (p) { return is3 ? [p[0], p[1], p[2]] : [p[0], p[1]]; };
+            // static (final) values first, keys override when present
+            pP.setValue(p0([A[i].x, A[i].y, A[i].z])); pS.setValue(s0(A[i].sc)); pR.setValue(A[i].rz); pO.setValue(100);
+            if (is3) {
+                var oA = (A[i].look) ? orientationFor(L, [A[i].x, A[i].y, A[i].z], A[i].look) : [0, 0, 0];
+                var oB = B ? ((B[i].look) ? orientationFor(L, [B[i].x, B[i].y, B[i].z], B[i].look) : [0, 0, 0]) : oA;
+                var pO3 = tr.property("ADBE Orientation");
+                try {
+                    clearKeys(pO3); pO3.setValue(oA);
+                    if (B && (Math.abs(oA[0] - oB[0]) + Math.abs(oA[1] - oB[1]) + Math.abs(oA[2] - oB[2])) > 0.01) {
+                        writeKeys(pO3, [[plan.mStart + hold.delay, oA], [plan.mStart + hold.delay + plan.moveDur, oB]], null);
+                    }
+                } catch (e3) { warn.push(L.name + " orientation: " + e3.toString()); }
+            }
+            if (hold.pos.length) writeKeys(pP, hold.pos, p0);
+            if (hold.sc.length) writeKeys(pS, hold.sc, s0);
+            if (hold.rot.length) writeKeys(pR, hold.rot, null);
+            if (hold.op.length) writeKeys(pO, hold.op, null);
+        }
+        if (o.extend !== false && comp.duration < plan.end + 0.5) comp.duration = plan.end + 0.5;
+        for (i = 0; i < N; i++) { try { if (usableL[i].outPoint < plan.end + 0.5) usableL[i].outPoint = Math.min(comp.duration, plan.end + 0.5); } catch (e4) { } }
+        try { if (nul.outPoint < comp.duration) nul.outPoint = comp.duration; } catch (e5) { }
+        return { nul: nul, layers: usableL, plan: plan, warnings: warn, threeD: need3D };
+    };
+
+    // -------------------------------------------------------------- self test
+    GF.selfTest = function () {
+        var comp = app.project.items.addComp("GF_selftest_tmp", 1920, 1080, 1, 30, 20), rep = [], l, a, bad = 0, tot = 0, t0, res, solids, i, G, nk;
+        try {
+            for (l = 1; l <= LAYOUTS.length; l++) {
+                for (a = 1; a <= ANIMS.length; a += 2) {
+                    while (comp.numLayers > 0) comp.layer(1).remove();
+                    solids = placeholders(comp, 30);
+                    G = withDefaults({ layout: l, anim: a, count: 30, orient: (l === 4 || l === 5) ? 2 : 1, morph: (a === 3 ? ((l % 8) + 1) : 0), exit: a === 5 ? 1 : 0 });
+                    t0 = now(); tot++;
+                    try { res = GF.build(comp, solids, G, { start: 0 }); nk = 0; for (i = 0; i < res.layers.length; i++) nk += res.layers[i].property("ADBE Transform Group").property("ADBE Position").numKeys; }
+                    catch (e) { bad++; rep.push("FAIL " + LAYOUTS[l - 1] + " / " + ANIMS[a - 1] + ": " + e.toString() + (e.line ? " (line " + e.line + ")" : "")); continue; }
+                    if (res.warnings.length) { bad++; rep.push("WARN " + LAYOUTS[l - 1] + " / " + ANIMS[a - 1] + ": " + res.warnings[0]); }
+                }
+            }
+            while (comp.numLayers > 0) comp.layer(1).remove();
+            solids = placeholders(comp, 500); t0 = now();
+            res = GF.build(comp, solids, withDefaults({ layout: 1, anim: 2, count: 500 }), { start: 0 });
+            rep.push("Stress: 500 layers with pop animation built in " + (now() - t0) + " ms");
+        } finally { comp.remove(); }
+        rep.push(""); rep.push((tot - bad) + " / " + tot + " layout x animation combos built cleanly. Temporary comp removed.");
+        return rep.join("\n");
+    };
+
+    // --------------------------------------------------------------------- panel
     function buildUI(host) {
-        var win = (host instanceof Panel) ? host : new Window("palette", TITLE + " 1.0", undefined, { resizeable: true });
+        var win = (host instanceof Panel) ? host : new Window("palette", TITLE, undefined, { resizeable: true });
         win.orientation = "column"; win.alignChildren = ["fill", "top"]; win.margins = 8; win.spacing = 6;
-        var ui = {}, i;
-        var tp = win.add("tabbedpanel");
-        tp.alignChildren = ["fill", "fill"];
-        var t1 = tp.add("tab", undefined, "Grid");
-        var t2 = tp.add("tab", undefined, "Proximity");
-        t1.alignChildren = ["fill", "top"]; t2.alignChildren = ["fill", "top"];
+        var ui = {}, G = withDefaults({}), presets = PRESETS.slice(0), i, pnames = [], sel = { n: 0, aspect: 1 }, W0 = 1920, H0 = 1080;
 
-        // ---- Grid tab
-        var g1 = t1.add("group"); g1.add("statictext", undefined, "Mode");
-        ui.mode = g1.add("dropdownlist", undefined, MODES); ui.mode.selection = 0; ui.mode.preferredSize.width = 120;
-        ui.create = g1.add("button", undefined, "+ Create Grid");
-
-        var g2 = t1.add("group"); g2.add("statictext", undefined, "Grid");
-        ui.grid = g2.add("dropdownlist", undefined, []); ui.grid.preferredSize.width = 120;
-        ui.dup = g2.add("button", undefined, "Dup"); ui.del = g2.add("button", undefined, "Del"); ui.ref = g2.add("button", undefined, "Refresh");
-        ui.dup.preferredSize.width = ui.del.preferredSize.width = 40; ui.ref.preferredSize.width = 60;
-
-        var g3 = t1.add("group"); g3.add("statictext", undefined, "Change to");
-        ui.chg = g3.add("dropdownlist", undefined, MODES); ui.chg.selection = 0; ui.chg.preferredSize.width = 110;
-        ui.chgBtn = g3.add("button", undefined, "Change");
-
-        ui.list = t1.add("listbox", undefined, [], { multiselect: false });
-        ui.list.preferredSize = [260, 110];
-        var g4 = t1.add("group");
-        ui.up = g4.add("button", undefined, "Up"); ui.dn = g4.add("button", undefined, "Down");
-        ui.rm = g4.add("button", undefined, "Remove"); ui.add = g4.add("button", undefined, "Add Selected"); ui.rep = g4.add("button", undefined, "Replace");
-        ui.up.preferredSize.width = ui.dn.preferredSize.width = 40;
-
-        var pb = t1.add("panel", undefined, "Bake (frees the CPU)");
-        pb.alignChildren = ["fill", "top"];
-        var g5 = pb.add("group");
-        ui.bakeNow = g5.add("button", undefined, "Bake current frame");
-        ui.bakeRng = g5.add("button", undefined, "Bake work area");
-        var g6 = pb.add("group"); g6.add("statictext", undefined, "Key every"); ui.step = g6.add("edittext", undefined, "2"); ui.step.preferredSize.width = 36; g6.add("statictext", undefined, "frames");
-
-        ui.stress = t1.add("button", undefined, "Stress test");
-
-        // ---- Proximity tab
-        var p1 = t2.add("group"); p1.add("statictext", undefined, "Target Grid");
-        ui.pgrid = p1.add("dropdownlist", undefined, []); ui.pgrid.preferredSize.width = 130;
-        ui.pref = p1.add("button", undefined, "Refresh"); ui.pref.preferredSize.width = 60;
-        ui.addG = t2.add("button", undefined, "+ Add Proximity Group");
-        var p2 = t2.add("group"); p2.add("statictext", undefined, "Active");
-        ui.pgrp = p2.add("dropdownlist", undefined, []); ui.pgrp.preferredSize.width = 110;
-        ui.delG = p2.add("button", undefined, "Delete"); ui.delG.preferredSize.width = 56;
-        t2.add("statictext", undefined, "Effectors");
-        ui.eff = t2.add("listbox", undefined, []); ui.eff.preferredSize = [260, 70];
-        var p3 = t2.add("group");
-        ui.addE = p3.add("button", undefined, "Add Effector"); ui.delE = p3.add("button", undefined, "Delete Effector");
-        t2.add("statictext", undefined, "Custom Properties (select a property on a grid layer)");
-        var p4 = t2.add("group");
-        ui.link = p4.add("button", undefined, "Link Custom Property");
-        var p5 = t2.add("group");
-        ui.maps = p5.add("dropdownlist", undefined, []); ui.maps.preferredSize.width = 150;
-        ui.delM = p5.add("button", undefined, "Delete"); ui.delM.preferredSize.width = 56;
-
-        // ---- state helpers
-        var S = { comp: null, grids: [] };
-
-        function curNul(dd) {
-            var c = activeComp();
-            if (!c || !dd.selection) return null;
-            var nm = dd.selection.text, g = gridsIn(c), k;
-            for (k = 0; k < g.length; k++) if (g[k].name === nm) return g[k];
-            return null;
+        function row(parent) { var g = parent.add("group"); g.orientation = "row"; g.alignChildren = ["left", "center"]; g.spacing = 5; return g; }
+        function redraw() { try { ui.cv.notify("onDraw"); ui.cv.hide(); ui.cv.show(); } catch (e) { } }
+        function readSel() {
+            var c = app.project.activeItem, s, n = 0, w = 0, h = 0, i, m;
+            sel = { n: 0, aspect: 1 }; W0 = 1920; H0 = 1080;
+            try {
+                if (!isComp(c)) return; W0 = c.width; H0 = c.height; s = c.selectedLayers;
+                for (i = 0; i < s.length; i++) if (usable(s[i])) { n++; if (n <= 3) { m = measure(s[i]); w += m.w; h += m.h; } }
+                sel.n = n; if (n && w > 0 && h > 0) sel.aspect = w / h;
+            } catch (e) { }
         }
-        function fillGrids(dd) {
-            var c = activeComp(), keep = dd.selection ? dd.selection.text : null, k, g, it, sel = 0;
-            dd.removeAll();
-            if (!c) return;
-            g = gridsIn(c);
-            for (k = 0; k < g.length; k++) { it = dd.add("item", g[k].name); if (g[k].name === keep) sel = k; }
-            if (g.length) dd.selection = sel;
+
+        ui.preset = win.add("dropdownlist", undefined, []);
+        function fillPresets(keep) {
+            var j, u = []; presets = PRESETS.slice(0);
+            try { u = loadUser(); } catch (e) { }
+            for (j = 0; j < u.length; j++) presets.push({ name: u[j].name, s: u[j].s });
+            ui.preset.removeAll();
+            for (j = 0; j < presets.length; j++) ui.preset.add("item", presets[j].name);
+            ui.preset.selection = keep >= 0 ? keep : 0;
         }
-        function fillLayers() {
-            var c = activeComp(), nul = curNul(ui.grid), m, k;
-            ui.list.removeAll();
-            if (!c || !nul) return;
-            m = membersOf(c, nul);
-            for (k = 0; k < m.length; k++) ui.list.add("item", (k + 1) + ". " + m[k].layer.name);
-            S.members = m;
+
+        ui.cv = win.add("customButton", [0, 0, 320, 210]); ui.cv.preferredSize = [320, 210];
+        var sr = row(win); sr.add("statictext", undefined, "Preview");
+        ui.scrub = sr.add("slider", undefined, 100, 0, 100); ui.scrub.preferredSize.width = 240;
+        ui.tl = sr.add("statictext", undefined, "end"); ui.tl.preferredSize.width = 44;
+        ui.scrub.onChanging = ui.scrub.onChange = function () { ui.tl.text = ui.scrub.value >= 99.5 ? "end" : Math.round(ui.scrub.value) + "%"; redraw(); };
+
+        var tabs = win.add("tabbedpanel"); tabs.alignChildren = ["fill", "fill"]; tabs.preferredSize.width = 320;
+        var tL = tabs.add("tab", undefined, "Layout"), tK = tabs.add("tab", undefined, "Look"), tM = tabs.add("tab", undefined, "Motion");
+        tL.orientation = tK.orientation = tM.orientation = "column"; tL.alignChildren = tK.alignChildren = tM.alignChildren = ["fill", "top"];
+        var controls = {};
+
+        function slider(tab, key, label, mn, mx, fmt, step) {
+            var g = row(tab), l = g.add("statictext", undefined, label), s, t;
+            l.preferredSize.width = 74;
+            s = g.add("slider", undefined, G[key], mn, mx); s.preferredSize.width = 150;
+            t = g.add("statictext", undefined, fmt(G[key])); t.preferredSize.width = 52;
+            s.onChanging = s.onChange = function () {
+                var v = this.value; if (step) v = Math.round(v / step) * step;
+                G[key] = v; t.text = fmt(v); redraw();
+            };
+            controls[key] = { s: s, t: t, fmt: fmt, g: g, set: function (v) { s.value = v; t.text = fmt(v); } };
+            return controls[key];
         }
-        function fillProx() {
-            var c = activeComp(), nul = curNul(ui.pgrid), d, k, G;
-            ui.pgrp.removeAll(); ui.eff.removeAll(); ui.maps.removeAll();
-            if (!c || !nul) return;
-            d = describe(nul); S.groups = d;
-            for (k = 0; k < d.length; k++) ui.pgrp.add("item", "Proximity " + d[k].g);
-            if (d.length) { ui.pgrp.selection = 0; fillEff(); }
+        function dd(tab, key, label, items, base) {
+            base = (base === undefined) ? 1 : base;
+            var g = row(tab), l = g.add("statictext", undefined, label), d;
+            l.preferredSize.width = 74;
+            d = g.add("dropdownlist", undefined, items); d.preferredSize.width = 150; d.selection = G[key] - base;
+            d.onChange = function () { if (d.selection) { G[key] = d.selection.index + base; updateEnabled(); redraw(); } };
+            controls[key] = { d: d, g: g, set: function (v) { d.selection = clamp(Math.round(v) - base, 0, items.length - 1); } };
+            return controls[key];
         }
-        function fillEff() {
-            ui.eff.removeAll(); ui.maps.removeAll();
-            if (!ui.pgrp.selection || !S.groups) return;
-            var G = S.groups[ui.pgrp.selection.index], k;
-            for (k = 0; k < G.effs.length; k++) ui.eff.add("item", "Effector " + G.effs[k]);
-            for (k = 0; k < G.maps.length; k++) ui.maps.add("item", "Map " + G.maps[k]);
-            if (G.maps.length) ui.maps.selection = 0;
+        function check(tab, key, label) {
+            var c = tab.add("checkbox", undefined, label); c.value = !!G[key];
+            c.onClick = function () { G[key] = c.value ? 1 : 0; redraw(); };
+            controls[key] = { c: c, set: function (v) { c.value = !!v; } };
+            return controls[key];
         }
-        function refreshAll() { fillGrids(ui.grid); fillGrids(ui.pgrid); fillLayers(); fillProx(); }
+        var f0 = function (v) { return String(Math.round(v)); }, fp = function (v) { return Math.round(v) + "%"; }, fs = function (v) { return (Math.round(v * 10) / 10) + " s"; };
+        var fa = function (v) { return v < 0.5 ? "auto" : String(Math.round(v)); };
 
-        ui.grid.onChange = fillLayers;
-        ui.pgrid.onChange = fillProx;
-        ui.pgrp.onChange = fillEff;
-        ui.ref.onClick = refreshAll; ui.pref.onClick = refreshAll;
+        dd(tL, "layout", "Layout", LAYOUTS);
+        slider(tL, "count", "Tiles (none sel.)", 1, 400, f0, 1);
+        slider(tL, "cols", "Columns", 0, 40, fa, 1);
+        slider(tL, "gap", "Gap", 0, 150, fp, 1);
+        slider(tL, "radius", "Radius", 0, 1500, fa, 10);
+        slider(tL, "rowShift", "Brick shift", 0, 100, fp, 1);
+        slider(tL, "rot", "Rotate grid", -180, 180, function (v) { return Math.round(v) + "°"; }, 1);
+        check(tL, "fit", "Fit to frame");
 
-        function needComp() { var c = activeComp(); if (!c) alert(TITLE + ": open a composition first."); return c; }
+        slider(tK, "size", "Size", 10, 300, fp, 1);
+        slider(tK, "zStep", "Depth step", -400, 400, f0, 5);
+        slider(tK, "twist", "Twist", -360, 360, function (v) { return Math.round(v) + "°"; }, 5);
+        dd(tK, "orient", "Facing", ORIENTS);
+        slider(tK, "scaleGrad", "Size gradient", -100, 100, fp, 1);
+        slider(tK, "scaleVar", "Size random", 0, 100, fp, 1);
+        slider(tK, "posRand", "Offset random", 0, 300, f0, 5);
+        var sh = row(tK); ui.shuffle = sh.add("checkbox", undefined, "Shuffle layers"); ui.shuffle.onClick = function () { G.shuffle = ui.shuffle.value ? 1 : 0; redraw(); };
+        ui.dice = sh.add("button", undefined, "New seed"); ui.dice.preferredSize.width = 70;
+        ui.dice.onClick = function () { G.seed = Math.floor(Math.random() * 9000) + 1; redraw(); };
+        controls.shuffle = { set: function (v) { ui.shuffle.value = !!v; } };
 
-        ui.create.onClick = function () {
-            var c = needComp(); if (!c) return;
-            var sel = c.selectedLayers;
-            if (!sel || sel.length === 0) { alert(TITLE + ": select the layers to put in the grid."); return; }
-            if (sel.length > 1500 && !confirm(TITLE + ": " + sel.length + " live layers will be slow on weak machines. Continue? (Bake afterwards to free the CPU.)")) return;
-            undoable(TITLE + " create", function () { GF.createGrid(c, ui.mode.selection.index + 1, sel); });
-            refreshAll();
-        };
-        ui.dup.onClick = function () { var c = needComp(), n = curNul(ui.grid); if (!c || !n) return; undoable(TITLE + " duplicate", function () { GF.duplicateGrid(c, n); }); refreshAll(); };
-        ui.del.onClick = function () {
-            var c = needComp(), n = curNul(ui.grid); if (!c || !n) return;
-            if (!confirm("Delete grid '" + n.name + "'? Assets stay; the Null, effectors and expressions are removed.")) return;
-            undoable(TITLE + " delete", function () { GF.deleteGrid(c, n); }); refreshAll();
-        };
-        ui.chgBtn.onClick = function () { var n = curNul(ui.grid); if (!n) return; undoable(TITLE + " change mode", function () { GF.changeMode(n, ui.chg.selection.index + 1); }); };
+        dd(tM, "anim", "Animation", ANIMS);
+        dd(tM, "order", "Order", ORDERS);
+        slider(tM, "spread", "Stagger", 0, 8, fs, 0.1);
+        slider(tM, "dur", "Duration", 0.1, 3, fs, 0.05);
+        slider(tM, "pulse", "Pulse", 0, 150, fp, 1);
+        check(tM, "exit", "Animate out at the end");
+        dd(tM, "morph", "Morph to", ["None"].concat(LAYOUTS), 0);
+        slider(tM, "hold", "Hold", 0, 5, fs, 0.1);
+        slider(tM, "moveDur", "Morph time", 0.2, 4, fs, 0.1);
 
-        function selMember() { return (ui.list.selection && S.members) ? S.members[ui.list.selection.index].layer : null; }
-        ui.up.onClick = ui.dn.onClick = function () { };
-        ui.up.onClick = function () { var c = needComp(), n = curNul(ui.grid), L = selMember(), at = ui.list.selection ? ui.list.selection.index : -1; if (!c || !n || !L) return; undoable(TITLE + " reorder", function () { GF.move(c, n, L, -1); }); fillLayers(); if (at > 0) ui.list.selection = at - 1; };
-        ui.dn.onClick = function () { var c = needComp(), n = curNul(ui.grid), L = selMember(), at = ui.list.selection ? ui.list.selection.index : -1; if (!c || !n || !L) return; undoable(TITLE + " reorder", function () { GF.move(c, n, L, 1); }); fillLayers(); if (at >= 0 && at < ui.list.items.length - 1) ui.list.selection = at + 1; };
-        ui.rm.onClick = function () { var c = needComp(), n = curNul(ui.grid), L = selMember(); if (!c || !n || !L) return; undoable(TITLE + " remove", function () { GF.removeFromGrid(c, n, L); }); fillLayers(); };
-        ui.add.onClick = function () { var c = needComp(), n = curNul(ui.grid); if (!c || !n) return; undoable(TITLE + " add", function () { GF.addToGrid(c, n, c.selectedLayers); }); fillLayers(); };
-        ui.rep.onClick = function () {
-            var c = needComp(), n = curNul(ui.grid), L = selMember(), s = c ? c.selectedLayers : null;
-            if (!c || !n || !L) { alert(TITLE + ": pick the layer to replace in the list."); return; }
-            if (!s || s.length !== 1) { alert(TITLE + ": select exactly one replacement layer in the comp."); return; }
-            undoable(TITLE + " replace", function () { GF.replaceInGrid(c, n, L, s[0]); }); fillLayers();
-        };
-        ui.bakeNow.onClick = function () {
-            var c = needComp(), n = curNul(ui.grid); if (!c || !n) return;
-            if (!confirm("Bake '" + n.name + "' at the current frame? Expressions become static values.")) return;
-            undoable(TITLE + " bake", function () { GF.bake(c, n, c.time, null, 1); }); refreshAll();
-        };
-        ui.bakeRng.onClick = function () {
-            var c = needComp(), n = curNul(ui.grid); if (!c || !n) return;
-            if (!confirm("Bake '" + n.name + "' across the work area into keyframes? Expressions are removed.")) return;
-            var st = Math.max(1, Math.round(num(ui.step.text, 2)));
-            undoable(TITLE + " bake range", function () { GF.bake(c, n, c.workAreaStart, c.workAreaStart + c.workAreaDuration, st); }); refreshAll();
-        };
-        ui.stress.onClick = function () {
-            if (!confirm("Run the stress test? It builds temporary comps (100 and 500 layers per mode) and may take a minute on slow machines.")) return;
-            var rep;
-            app.beginUndoGroup(TITLE + " stress");
-            try { rep = GF.stress([100, 500]); } catch (e) { rep = "Stress test failed: " + e.toString(); }
-            app.endUndoGroup();
-            alert(rep, TITLE + " stress test");
+        function updateEnabled() {
+            var L = G.layout, grid = (L === 1 || L === 6 || L === 7 || L === 8);
+            function en(k, v) { try { controls[k].g.enabled = v; } catch (e) { } }
+            en("cols", grid); en("rowShift", L === 1); en("rot", grid); en("radius", L === 2 || L === 3 || L === 4 || L === 5);
+            en("pulse", G.anim === 8); en("moveDur", G.morph > 0); en("hold", G.morph > 0 || G.exit);
+            en("count", true);
+        }
+
+        ui.go = win.add("button", undefined, "BUILD GRID");
+        var br = row(win); ui.save = br.add("button", undefined, "Save look"); ui.test = br.add("button", undefined, "Self-test");
+        ui.msg = win.add("statictext", undefined, "Select layers (or nothing for tiles), tweak, press BUILD GRID.", { multiline: true });
+        ui.msg.preferredSize = [320, 32];
+
+        function applyToControls() {
+            var k, c;
+            for (k in DEF) { c = controls[k]; if (c && c.set) c.set(G[k]); }
+            updateEnabled(); redraw();
+        }
+        ui.preset.onChange = function () {
+            if (!ui.preset.selection) return;
+            var p = presets[ui.preset.selection.index], seed = G.seed;
+            G = withDefaults(p.s); G.seed = seed;
+            applyToControls();
         };
 
-        ui.addG.onClick = function () { var c = needComp(), n = curNul(ui.pgrid); if (!c || !n) return; undoable(TITLE + " add group", function () { GF.addGroup(c, n); }); fillProx(); };
-        ui.delG.onClick = function () { var c = needComp(), n = curNul(ui.pgrid); if (!c || !n || !ui.pgrp.selection) return; var G = S.groups[ui.pgrp.selection.index]; undoable(TITLE + " delete group", function () { GF.deleteGroup(c, n, G.g); }); fillProx(); };
-        ui.addE.onClick = function () { var c = needComp(), n = curNul(ui.pgrid); if (!c || !n || !ui.pgrp.selection) return; var G = S.groups[ui.pgrp.selection.index]; undoable(TITLE + " add effector", function () { GF.addEffector(c, n, G.g); }); fillProx(); };
-        ui.delE.onClick = function () { var c = needComp(), n = curNul(ui.pgrid); if (!c || !n || !ui.pgrp.selection || !ui.eff.selection) return; var G = S.groups[ui.pgrp.selection.index]; var k = G.effs[ui.eff.selection.index]; undoable(TITLE + " delete effector", function () { GF.deleteEffector(c, n, G.g, k); }); fillProx(); };
-        ui.link.onClick = function () {
-            var c = needComp(), n = curNul(ui.pgrid); if (!c || !n || !ui.pgrp.selection) { alert(TITLE + ": choose a target grid and a proximity group."); return; }
-            var sp = c.selectedProperties, G = S.groups[ui.pgrp.selection.index];
-            if (!sp || sp.length === 0) { alert(TITLE + ": select a property on one of the grid layers first."); return; }
-            undoable(TITLE + " link property", function () { GF.linkCustom(c, n, G.g, sp[sp.length - 1]); }); fillProx();
-        };
-        ui.delM.onClick = function () { var c = needComp(), n = curNul(ui.pgrid); if (!c || !n || !ui.pgrp.selection || !ui.maps.selection) return; var G = S.groups[ui.pgrp.selection.index]; var m = G.maps[ui.maps.selection.index]; undoable(TITLE + " delete map", function () { GF.deleteMap(c, n, G.g, m); }); fillProx(); };
+        // ---- live preview
+        function drawPreview() {
+            readSel();
+            var g = ui.cv.graphics, w = ui.cv.size.width, h = ui.cv.size.height, N = sel.n > 0 ? sel.n : Math.round(G.count), kH = H0 / 1080;
+            var aspect = sel.aspect, cwN = aspect >= 1 ? 140 : 140 * aspect, chN = aspect >= 1 ? 140 / aspect : 140;
+            var env = { W: W0, H: H0, kH: kH, cw: cwN, ch: chN }, A = GF.items(G.layout, G, N, env), B = G.morph > 0 ? GF.items(G.morph, G, N, env) : null;
+            var plan = GF.plan(G, A, B, 0, kH), tNow = plan.end > 0 ? plan.end * ui.scrub.value / 100 : 0, st = GF.stateAt(plan, tNow);
+            var pad = 8, kc = Math.min((w - pad * 2) / W0, (h - pad * 2 - 14) / H0), ox = w / 2, oy = (h - 14) / 2, zoom = W0 * 50 / 36, i, order = [], s, p, f, hw, hh, a, c, cs, sn, pts, j, col;
+            function pen(cl, wd) { return g.newPen(g.PenType.SOLID_COLOR, cl, wd); }
+            function brush(cl) { return g.newBrush(g.BrushType.SOLID_COLOR, cl); }
+            g.newPath(); g.rectPath(0, 0, w, h); g.fillPath(brush([0.09, 0.09, 0.1, 1]));
+            g.newPath(); g.rectPath(ox - W0 * kc / 2, oy - H0 * kc / 2, W0 * kc, H0 * kc); g.fillPath(brush([0.14, 0.14, 0.16, 1]));
+            g.newPath(); g.rectPath(ox - W0 * kc / 2, oy - H0 * kc / 2, W0 * kc, H0 * kc); g.strokePath(pen([0.35, 0.35, 0.4, 1], 1));
+            for (i = 0; i < N; i++) order.push(i);
+            order.sort(function (x, y) { return st[y].z - st[x].z; });
+            for (j = 0; j < N; j++) {
+                i = order[j]; s = st[i]; f = (zoom + s.z) > 50 ? zoom / (zoom + s.z) : 0;
+                if (!f || s.op <= 1) continue;
+                hw = cwN * s.sc / 100 / 2 * f * kc; hh = chN * s.sc / 100 / 2 * f * kc;
+                p = [ox + s.x * f * kc, oy + s.y * f * kc];
+                a = rad(s.rz); c = Math.cos(a); sn = Math.sin(a);
+                pts = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]];
+                g.newPath();
+                g.moveTo(p[0] + pts[0][0] * c - pts[0][1] * sn, p[1] + pts[0][0] * sn + pts[0][1] * c);
+                for (a = 1; a < 4; a++) g.lineTo(p[0] + pts[a][0] * c - pts[a][1] * sn, p[1] + pts[a][0] * sn + pts[a][1] * c);
+                g.closePath();
+                var ph = N > 1 ? plan.rank[i] / (N - 1) : 0, al = clamp(s.op / 100, 0.1, 1) * clamp(0.45 + 0.55 * f, 0.3, 1);
+                col = [lerp(0.2, 0.2, ph), lerp(0.55, 0.85, ph), lerp(0.95, 0.75, ph), al];
+                g.fillPath(brush(col));
+                g.newPath(); g.moveTo(p[0] + pts[0][0] * c - pts[0][1] * sn, p[1] + pts[0][0] * sn + pts[0][1] * c);
+                for (a = 1; a < 4; a++) g.lineTo(p[0] + pts[a][0] * c - pts[a][1] * sn, p[1] + pts[a][0] * sn + pts[a][1] * c);
+                g.closePath(); g.strokePath(pen([1, 1, 1, 0.35 * al], 1));
+            }
+            g.drawString(LAYOUTS[G.layout - 1] + (G.morph > 0 ? " > " + LAYOUTS[G.morph - 1] : "") + "   " + N + " tiles" + (sel.n ? " (selected)" : " (placeholders)") + "   " + plan.end.toFixed(1) + " s",
+                pen([0.85, 0.85, 0.9, 1], 1), 8, h - 14);
+        }
+        ui.cv.onDraw = function () { try { drawPreview(); } catch (e) { } };
 
-        refreshAll();
+        function guard(name, fn) {
+            app.beginUndoGroup(name);
+            try { return fn(); } catch (e) { alert(TITLE + ": " + e.toString() + (e.line ? " (line " + e.line + ")" : "")); return null; } finally { app.endUndoGroup(); }
+        }
+        ui.go.onClick = function () {
+            var c = app.project.activeItem; if (!isComp(c)) { alert(TITLE + ": open a composition first."); return; }
+            var r = guard(TITLE + " build", function () { return GF.build(c, c.selectedLayers, G, {}); });
+            if (r) {
+                ui.msg.text = "Built " + r.layers.length + " layers" + (r.threeD ? " in 3D" : "") + ", " + r.plan.end.toFixed(1) + " s. Parented to " + r.nul.name + " - move/rotate/scale it to move the whole grid. Press U to see keyframes." + (r.warnings.length ? " Notes: " + r.warnings[0] : "");
+                try { r.layers[0].selected = true; } catch (e) { }
+            }
+        };
+        ui.save.onClick = function () {
+            var nm = prompt("Name for this look:", "My grid"); if (!nm) return;
+            saveUser(nm, G); fillPresets(presets.length);
+        };
+        ui.test.onClick = function () {
+            if (!confirm("Build every layout and animation in a temporary comp (plus a 500-layer stress build)?")) return;
+            var rep; app.beginUndoGroup(TITLE + " self-test");
+            try { rep = GF.selfTest(); } catch (e) { rep = "Self-test failed: " + e.toString() + (e.line ? " (line " + e.line + ")" : ""); }
+            app.endUndoGroup(); alert(rep, TITLE + " self-test");
+        };
+
+        fillPresets(0);
+        ui.preset.selection = 0;
+        G = withDefaults(presets[0].s); applyToControls();
         win.layout.layout(true);
         win.onResizing = win.onResize = function () { this.layout.resize(); };
         return win;
     }
 
     try { if (typeof $ !== "undefined" && $.global) $.global.GridForge = GF; } catch (e0) { }
-
     if (typeof Panel !== "undefined" && typeof Window !== "undefined") {
         var w = buildUI(thisObj);
         if (w instanceof Window) { w.center(); w.show(); } else { w.layout.layout(true); }

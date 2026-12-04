@@ -467,7 +467,7 @@
             g.orientation = "row"; g.spacing = 3; b.preferredSize = [26, 18];
             g.add("statictext", undefined, label);
             b.onDraw = function () {
-                try { var gr = this.graphics; gr.rectPath(0, 0, 26, 18); gr.fillPath(gr.newBrush(gr.BrushType.SOLID_COLOR, colors[k])); } catch (e) { }
+                try { var gr = this.graphics; gr.newPath(); gr.rectPath(0, 0, 26, 18); gr.fillPath(gr.newBrush(gr.BrushType.SOLID_COLOR, colors[k])); } catch (e) { }
             };
             b.onClick = function () {
                 var v = $.colorPicker(rgbInt(colors[k]));
@@ -533,9 +533,9 @@
             function X(t) { return x0 + (x1 - x0) * t / T.life; }
             function pen(col, wd) { return g.newPen(g.PenType.SOLID_COLOR, col, wd); }
             function fill(col) { return g.newBrush(g.BrushType.SOLID_COLOR, col); }
-            function rect(a, b, yy, hh, col) { if (b - a < 1) b = a + 1; g.rectPath(a, yy, b - a, hh); g.fillPath(fill(col)); }
+            function rect(a, b, yy, hh, col) { if (b - a < 1) b = a + 1; g.newPath(); g.rectPath(a, yy, b - a, hh); g.fillPath(fill(col)); }
             function Y(s) { return base0 + ch * (1 - (s - smin) / Math.max(1, smax - smin)); }
-            g.rectPath(0, 0, w, h); g.fillPath(fill([0.09, 0.09, 0.1, 1]));
+            g.newPath(); g.rectPath(0, 0, w, h); g.fillPath(fill([0.09, 0.09, 0.1, 1]));
             for (i = 0; i < rows; i++) {
                 u = c.units[i]; y = 6 + i * (rh + 1);
                 rect(X(0), X(T.life), y + rh / 2 - 0.5, 1, [0.25, 0.25, 0.27, 1]);
