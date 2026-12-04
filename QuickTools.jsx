@@ -32,10 +32,11 @@
     function onlyThis(c, L) { var s = sel(c), i; for (i = 0; i < s.length; i++) s[i].selected = false; L.selected = true; }
     // the visible box of a layer in its own space (text / shape layers report their real bounds)
     function box(L, t) { try { return L.sourceRectAtTime(t, false); } catch (e) { return { left: 0, top: 0, width: L.width || 0, height: L.height || 0 }; } }
-    // move the anchor to the middle of the layer's content without the layer jumping on screen
-    function anchorToCenter(L, t) {
+    // move the anchor to a point of the layer's content box (fx, fy: 0 = left/top, .5 = middle, 1 = right/bottom)
+    // without the layer jumping on screen
+    function anchorTo(L, t, fx, fy) {
         var r = box(L, t), ap = tg(L).property("ADBE Anchor Point"), pos = tg(L).property("ADBE Position"), sc = tg(L).property("ADBE Scale").valueAtTime(t, false);
-        var a = ap.valueAtTime(t, false), na = [r.left + r.width / 2, r.top + r.height / 2], dx = (na[0] - a[0]) * sc[0] / 100, dy = (na[1] - a[1]) * sc[1] / 100, rot = 0, cs, sn, p, i, v;
+        var a = ap.valueAtTime(t, false), na = [r.left + r.width * fx, r.top + r.height * fy], dx = (na[0] - a[0]) * sc[0] / 100, dy = (na[1] - a[1]) * sc[1] / 100, rot = 0, cs, sn, p, i, v;
         if (ap.numKeys > 0) throw new Error("\"" + L.name + "\" has anchor point keyframes - left as it is.");
         try { rot = tg(L).property("ADBE Rotate Z").valueAtTime(t, false) * Math.PI / 180; } catch (e) { }
         cs = Math.cos(rot); sn = Math.sin(rot);
@@ -44,6 +45,7 @@
         if (pos.numKeys === 0) { v = pos.value; pos.setValue(v.length > 2 ? [v[0] + p[0], v[1] + p[1], v[2]] : [v[0] + p[0], v[1] + p[1]]); }
         else for (i = 1; i <= pos.numKeys; i++) { v = pos.keyValue(i); pos.setValueAtKey(i, v.length > 2 ? [v[0] + p[0], v[1] + p[1], v[2]] : [v[0] + p[0], v[1] + p[1]]); }
     }
+    function anchorToCenter(L, t) { anchorTo(L, t, 0.5, 0.5); }
     var lastColor = null;
     function pickColor(def) {
         var v = -1, c = lastColor || def;
@@ -146,6 +148,19 @@
         for (i = 0; i < s.length; i++) { if (!isAV(s[i])) { skip.push(s[i].name); continue; } try { anchorToCenter(s[i], c.time); n++; } catch (e) { skip.push(s[i].name); } }
         return "Anchor point moved to the middle of " + n + " layer(s); nothing moved on screen." + (skip.length ? " Skipped: " + skip.join(", ") : "");
     };
+    // 9-point anchor grid: a1..a9 read like a keypad laid out on the layer (a1 top-left ... a9 bottom-right)
+    var SPOT = ["top-left", "top", "top-right", "left", "middle", "right", "bottom-left", "bottom", "bottom-right"];
+    function anchorAction(k) {
+        return function () {
+            var c = needComp(), s = needSel(c), i, n = 0, skip = [];
+            for (i = 0; i < s.length; i++) {
+                if (!isAV(s[i])) { skip.push(s[i].name); continue; }
+                try { anchorTo(s[i], c.time, (k % 3) / 2, Math.floor(k / 3) / 2); n++; } catch (e) { skip.push(s[i].name); }
+            }
+            return "Anchor point to the " + SPOT[k] + " of " + n + " layer(s); nothing moved on screen." + (skip.length ? " Skipped: " + skip.join(", ") : "");
+        };
+    }
+    for (var ak = 0; ak < 9; ak++) A["a" + (ak + 1)] = anchorAction(ak);
     A.fit = function () {
         var c = needComp(), s = needSel(c), i, L, r, k, sc, n = 0;
         for (i = 0; i < s.length; i++) {
@@ -295,6 +310,7 @@
         ["ARRANGE", [["Pre-comp", "precomp", "Pre-compose the selected layers (all attributes moved, trimmed to them)"], ["Center", "center", "Anchor to the middle of the content, then the layer to the comp centre"],
                      ["Anchor", "anchor", "Anchor point to the middle of the content - nothing moves on screen"], ["Fit", "fit", "Scale to fill the frame, aspect kept, centred"],
                      ["Flip H", "flipH", "Mirror left-right"], ["Flip V", "flipV", "Mirror top-bottom"]]],
+        ["ANCHOR", [["\u2196", "a1", "Anchor to the top-left of the content - nothing moves on screen"], ["\u2191", "a2", "Anchor to the top of the content - nothing moves on screen"], ["\u2197", "a3", "Anchor to the top-right of the content - nothing moves on screen"], ["\u2190", "a4", "Anchor to the left of the content - nothing moves on screen"], ["\u2022", "a5", "Anchor to the middle of the content - nothing moves on screen"], ["\u2192", "a6", "Anchor to the right of the content - nothing moves on screen"], ["\u2199", "a7", "Anchor to the bottom-left of the content - nothing moves on screen"], ["\u2193", "a8", "Anchor to the bottom of the content - nothing moves on screen"], ["\u2198", "a9", "Anchor to the bottom-right of the content - nothing moves on screen"]]],
         ["TIME", [["Freeze", "freeze", "Hold the current frame for the whole layer (Time Remap)"], ["Trim", "trim", "Cut the selected layers at the playhead"],
                   ["Split", "split", "Split the selected layers at the playhead"], ["Reverse", "reverse", "Play footage / pre-comps backwards (Time Remap)"],
                   ["Seq", "seq", "Place the selected layers one after another"], ["Ease", "ease", "Strong 75 % ease on the selected keyframes"]]],

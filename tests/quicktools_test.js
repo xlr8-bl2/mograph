@@ -49,6 +49,15 @@ ok(/Centred 1/.test(runA('center'))&&T.property('ADBE Position').value[0]===960&
 ok(T.property('ADBE Anchor Point').value[0]===100&&T.property('ADBE Anchor Point').value[1]===20,'center: anchor in the middle of the text box');
 sel1(txt);T.property('ADBE Position').setValue([300,300]);T.property('ADBE Anchor Point').setValue([0,0]);runA('anchor');
 ok(T.property('ADBE Position').value[0]===400&&T.property('ADBE Position').value[1]===320,'anchor: moved without the layer jumping');
+// 9-point anchor grid (content box in the mock: left -50, top -30, 300 x 100)
+const AP=T.property('ADBE Anchor Point'),PS=T.property('ADBE Position');
+const screenOf=(pt)=>[PS.value[0]+(pt[0]-AP.value[0]),PS.value[1]+(pt[1]-AP.value[1])];
+sel1(txt);PS.setValue([300,300]);AP.setValue([0,0]);const fixed=screenOf([10,10]);
+ok(/top-left/.test(runA('a1'))&&AP.value[0]===-50&&AP.value[1]===-30,'anchor grid: top-left corner');
+ok(screenOf([10,10]).join()===fixed.join(),'anchor grid: nothing moved on screen (top-left)');
+runA('a9');ok(AP.value[0]===250&&AP.value[1]===70&&screenOf([10,10]).join()===fixed.join(),'anchor grid: bottom-right, still nothing moved');
+runA('a2');ok(AP.value[0]===100&&AP.value[1]===-30,'anchor grid: top middle');
+runA('a5');ok(AP.value[0]===100&&AP.value[1]===20,'anchor grid: middle');
 sel1(txt);runA('flipH');ok(T.property('ADBE Scale').value[0]===-100,'flip H');runA('flipH');ok(T.property('ADBE Scale').value[0]===100,'flip H again restores');
 sel1(txt);runA('flipV');ok(T.property('ADBE Scale').value[1]===-100,'flip V');runA('flipV');
 sel1(txt);runA('fit');ok(Math.abs(T.property('ADBE Scale').value[0]-1080/100*100)<1e-6,'fit fills the frame '+T.property('ADBE Scale').value[0]);
@@ -73,8 +82,8 @@ const ctx2=Object.assign({},ctx,{Panel,Window,ScriptUI:{newFont:()=>({})},thisOb
 // in AE a docked panel script runs with this = the Panel
 vm.runInContext('(function(){'+fs.readFileSync(path.join(__dirname,'..','QuickTools.jsx'),'utf8')+'\n}).call(thisObj)',ctx2);
 const all=[];const walk=c=>{c.children.forEach(k=>{all.push(k);walk(k)})};walk(ctx2.thisObj);
-const btn=all.filter(c=>c.type==='button');ok(btn.length===25&&btn.every(b=>b.onClick&&b.helpTip),'25 buttons, each with a tip');
+const btn=all.filter(c=>c.type==='button');ok(btn.length===34&&btn.every(b=>b.onClick&&b.helpTip),'34 buttons, each with a tip');
 const line=all.find(c=>c.type==='statictext'&&/Ctrl\+Z/.test(c.text));btn.find(b=>b.text==='Null').onClick();ok(/null/i.test(line.text),'button reports in the status line: '+line.text);
-const u0=undo;btn.forEach(b=>{comp.arr.forEach(x=>x.selected=false);comp.arr[comp.arr.length-1].selected=true;b.onClick()});ok(undo-u0===25,'each click is one undo group');
+const u0=undo;btn.forEach(b=>{comp.arr.forEach(x=>x.selected=false);comp.arr[comp.arr.length-1].selected=true;b.onClick()});ok(undo-u0===34,'each click is one undo group');
 ok(!/ERROR|undefined|is not/.test(line.text),'last click reports cleanly: '+line.text);
 console.log(msgs.join('\n'));console.log(pass+' passed, '+fail+' failed');process.exit(fail?1:0);
