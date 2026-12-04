@@ -75,15 +75,38 @@ const P=T.property('ADBE Position');P.setValueAtTime(0,[0,0]);P.setValueAtTime(1
 // precomp
 txt.selected=true;ftg.selected=false;const n0=comp.numLayers;ok(/Pre-composed 1/.test(runA('precomp'))&&comp.arr.some(l=>l.kind==='precomp'),'precomp');
 ok(/Saving the frame/.test(runA('frame'))&&comp.saved,'save frame');
-// the panel builds
-class Ctl{constructor(t,x){this.type=t;this.text=x||'';this.children=[];this.graphics={};this.preferredSize=[0,0]}add(t,a,b){const c=new Ctl(t,typeof b==='string'?b:'');this.children.push(c);return c}get layout(){return{layout(){},resize(){}}}}
+// new keys (the text layer was pre-composed above, so use a fresh one)
+const txt2=new TextLayer(comp,'text','Title 2');comp.arr.push(txt2);const T2=txt2.property('ADBE Transform Group');
+sel1(txt2);ok(/Hue\/Saturation on 1/.test(runA('hue')),'HUE');ok(/Lumetri Color on 1/.test(runA('lum')),'LUM');ok(/Curves on 1/.test(runA('curv')),'CURV');
+const fx=txt2.property('ADBE Effect Parade').kids.map(k=>k.name).slice(-3).join();ok(fx==='ADBE HUE SATURATION,ADBE Lumetri,ADBE CurvesCustom','effect match names '+fx);
+ok(/black solid/.test(runA('solidBlack'))&&comp.arr.find(l=>l.name==='Black Solid').color.join()==='0,0,0','SOL alt: black solid');
+sel1(txt2);T2.property('ADBE Scale').setValue([100,100]);runA('fitIn');ok(Math.abs(T2.property('ADBE Scale').value[0]-1920/300*100)<1e-6,'FIT alt: fit inside '+T2.property('ADBE Scale').value[0]);
+// the panel builds (skinned: image keys with hover / pressed states)
+class Ctl{constructor(t,x){this.type=t;this.text=x||'';this.children=[];this.graphics={newBrush:()=>({}),newPen:()=>({}),BrushType:{},PenType:{}};this.preferredSize=[0,0];this.ev={}}
+ add(t,a,b){const c=new Ctl(t,typeof b==='string'?b:'');if(t==='image')c.image=b;this.children.push(c);return c}addEventListener(n,f){this.ev[n]=f}fire(n){this.ev[n]&&this.ev[n]()}
+ remove(c){this.children.splice(this.children.indexOf(c),1)}get layout(){return{layout(){},resize(){}}}}
 class Panel extends Ctl{}class Window extends Ctl{center(){}show(){}}
-const ctx2=Object.assign({},ctx,{Panel,Window,ScriptUI:{newFont:()=>({})},thisObj:new Panel('panel')});ctx2.$={global:ctx2,colorPicker:()=>0};vm.createContext(ctx2);
-// in AE a docked panel script runs with this = the Panel
-vm.runInContext('(function(){'+fs.readFileSync(path.join(__dirname,'..','QuickTools.jsx'),'utf8')+'\n}).call(thisObj)',ctx2);
-const all=[];const walk=c=>{c.children.forEach(k=>{all.push(k);walk(k)})};walk(ctx2.thisObj);
-const btn=all.filter(c=>c.type==='button');ok(btn.length===34&&btn.every(b=>b.onClick&&b.helpTip),'34 buttons, each with a tip');
-const line=all.find(c=>c.type==='statictext'&&/Ctrl\+Z/.test(c.text));btn.find(b=>b.text==='Null').onClick();ok(/null/i.test(line.text),'button reports in the status line: '+line.text);
-const u0=undo;btn.forEach(b=>{comp.arr.forEach(x=>x.selected=false);comp.arr[comp.arr.length-1].selected=true;b.onClick()});ok(undo-u0===34,'each click is one undo group');
+const keyb={altKey:false};
+const mkCtx=(newImage)=>{const x=Object.assign({},ctx,{Panel,Window,ScriptUI:{newFont:()=>({}),newImage,environment:{keyboardState:keyb}},thisObj:new Panel('panel')});x.$={global:x,colorPicker:()=>0};vm.createContext(x);
+ // in AE a docked panel script runs with this = the Panel
+ vm.runInContext('(function(){'+fs.readFileSync(path.join(__dirname,'..','QuickTools.jsx'),'utf8')+'\n}).call(thisObj)',x);
+ const all=[];const walk=c=>{c.children.forEach(k=>{all.push(k);walk(k)})};walk(x.thisObj);return all};
+const all=mkCtx(s=>({png:s}));
+const keysUI=all.filter(c=>c.type==='image'&&c.qtKey);
+ok(keysUI.length===35&&keysUI.every(b=>b.helpTip&&b.ev.mouseup),'35 image keys (9 anchor, 3 wide, 15 main, 7 more, gear), each with a tip: '+keysUI.length);
+ok(all.filter(c=>c.type==='image').every(c=>c.image&&/^\x89PNG/.test(c.image.png)),'every image is an embedded PNG');
+const K=(k)=>keysUI.find(b=>b.qtKey===k);
+const line=all.find(c=>c.type==='statictext'&&/Ctrl\+Z/.test(c.text));
+const nul=K('nul');nul.fire('mouseover');const hov=nul.image.png;nul.fire('mousedown');const prs=nul.image.png;nul.fire('mouseup');
+ok(hov!==prs&&nul.image.png===hov,'hover and pressed states swap');ok(/null/i.test(line.text),'key reports in the status line: '+line.text);
+K('nul').fire('mouseover');K('nul').fire('mouseout');const before2=undo;K('nul').fire('mouseup');ok(undo===before2,'release after leaving the key does nothing');
+sel1(txt2);T2.property('ADBE Scale').setValue([100,100]);keyb.altKey=true;K('flipH').fire('mousedown');K('flipH').fire('mouseup');keyb.altKey=false;
+ok(T2.property('ADBE Scale').value[1]===-100&&T2.property('ADBE Scale').value[0]===100,'Alt+click MIR flips vertically');
+const moreG=all.find(c=>c.type==='group'&&c.visible===false);ok(moreG,'more tools hidden at first');K('_more').fire('mousedown');K('_more').fire('mouseup');ok(moreG.visible===true,'gear shows the more tools');
+const u0=undo;keysUI.filter(b=>b.qtKey!=='_more').forEach(b=>{comp.arr.forEach(x=>x.selected=false);comp.arr[comp.arr.length-1].selected=true;b.fire('mousedown');b.fire('mouseup')});
+ok(undo-u0===34,'each key click is one undo group: '+(undo-u0));
 ok(!/ERROR|undefined|is not/.test(line.text),'last click reports cleanly: '+line.text);
+// fallback: if images cannot be made, the same tools as native buttons
+const allB=mkCtx(()=>{throw new Error('no images')});const btn=allB.filter(c=>c.type==='button');
+ok(btn.length===37&&btn.every(b=>b.onClick&&b.helpTip)&&!allB.some(c=>c.type==='image'),'fallback: 37 native buttons, no half-built skin: '+btn.length);
 console.log(msgs.join('\n'));console.log(pass+' passed, '+fail+' failed');process.exit(fail?1:0);
