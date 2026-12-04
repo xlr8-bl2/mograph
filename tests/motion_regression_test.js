@@ -14,7 +14,12 @@ const a=run(path.join(__dirname,'fixtures','TextFlow_3.1.jsx')),b=run(path.join(
 let pass=0,fail=0;const ok=(c,m)=>{if(c)pass++;else{fail++;console.log('FAIL',m)}};
 ok(a.length===5&&b.length===5,'five layers');
 for(let i=0;i<5;i++)for(const k of ['inP','outP','sel']) ok(a[i][k]===b[i][k],a[i].name+' '+k+' same as 3.1');
-for(let i=0;i<3;i++)for(const k of ['scale','pos']) ok(a[i][k]===b[i][k],a[i].name+' '+k+' same as 3.1');
+for(let i=0;i<3;i++)for(const k of ['scale','pos']) if(!(i===1&&k==='pos')) ok(a[i][k]===b[i][k],a[i].name+' '+k+' same as 3.1');
+// allowed difference 0 (user's request): the throw no longer goes up on its way out - same times and same depth (z) as 3.1, x/y fixed
+{const pa=JSON.parse(a[1].pos),pb=JSON.parse(b[1].pos);
+ ok(pa.length===pb.length&&pa.every((k,i)=>k[0]===pb[i][0]&&k[1][2]===pb[i][1][2]),'Chinese products: same key times and depth as 3.1');
+ ok(pb.every(k=>k[1][0]===960&&k[1][1]===540),'Chinese products: never moves up or sideways '+b[1].pos);
+ ok(pa.some(k=>k[1][1]!==540),'(3.1 did move it up)');}
 ok(a[3].scale===b[3].scale,'continues to grow scale same as 3.1');
 // allowed difference 1: the shove distance is measured so the pair cannot overlap
 const g=l=>l.property('ADBE Transform Group'),wd=l=>l.sourceRectAtTime(0).width;

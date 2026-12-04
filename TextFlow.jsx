@@ -73,7 +73,7 @@
     var LEAVE = [
         { key: "fade", name: "Fade", p: { exitDur: 0.2, outBlurX: 8, outBlurY: 8, layerOut: 0.2 } },
         { key: "smear", name: "Smear", p: { exitDur: 0.15, outBlurX: 40, outBlurY: 6, endScale: 86, exitScale: 72, layerOut: 0.4 } },
-        { key: "throw", name: "Throw away", tag: "Throw", p: { exitDur: 0.15, outBlurX: 30, outBlurY: 22, endScale: 89, exitScale: 46, layerOut: 0.22, dir: 2, drift: 36, depth: 1 } },
+        { key: "throw", name: "Throw away", tag: "Throw", p: { exitDur: 0.15, outBlurX: 30, outBlurY: 22, endScale: 89, exitScale: 46, layerOut: 0.22, drift: 0, depth: 1 } },
         { key: "slidel", name: "Slide left", tag: "Left", p: { exitDur: 0.2, outX: -140, outBlurX: 50, outBlurY: 0, layerOut: 0.2 } },
         { key: "slider", name: "Slide right", tag: "Right", p: { exitDur: 0.2, outX: 140, outBlurX: 50, outBlurY: 0, layerOut: 0.2 } },
         { key: "drop", name: "Drop away", tag: "Drop", p: { exitDur: 0.28, outX: 60, outRise: -40, outBlurX: 40, outBlurY: 20, layerOut: 0.28 } }
