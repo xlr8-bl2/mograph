@@ -1,21 +1,25 @@
 /*  Growth_Arrow.jsx  -  the "bar chart + rising arrow" icon, lit up, in a rounded box with a sparkling edge light.
     Run: File > Scripts > Run Script File...  (After Effects 2020+)
-    Every keyframe is LINEAR on purpose: select them and ease them your way (F9, or the Graph Editor).
+    ONE CONTROL: the "Controls" layer has a Progress slider with two linear keyframes (0 at 0 s, 100 at 4.6 s).
+    Everything - bars, line, head, glow, light sweep, edge light - is an expression of Progress, so you ease
+    that one curve (F9, or the Graph Editor) and the whole animation follows.  Slide the second keyframe to
+    make it faster or slower.  The sparkles' twinkle runs on its own.
 
     Main comp "Growth Arrow":
       Sparkles          twinkling 4-point stars trailing the edge light (all by expression - no keys)
-      Edge Light        white core of the light on the box edge.  YOUR KEYS: Trim Paths
-                          End 0 -> 28 (light grows in), Offset (travels round the edge),
-                          Start 0 -> 28 (light shrinks away).  Sparkles and halo follow it.
+      Controls          the Progress slider (the only keyframes)
+      Edge Light        the light on the box edge: Trim Paths End grows it in, Offset runs it round,
+                          Start shrinks it away (all from Progress).  Sparkles and halo follow it.
       Edge Light Halo   wide blurred cyan copy (follows Edge Light by expression)
-      Graph             the icon (pre-comp) with CC Light Sweep (Center keyed: a light passes over it)
-                          and a blue glow (Drop Shadow Opacity keyed: flares as it comes in)
+      Graph             the icon (pre-comp) with CC Light Sweep (a light passes over it)
+                          and a blue glow (Drop Shadow, flares as it comes in)
       Box               the rounded rectangle (shape layer, no animation; soft card shadow)
       Background
     Pre-comp "Growth Arrow Graph":
-      Bar 1..6    Scale 0 -> 100 % from the bottom edge, each starting as the line passes over it
+      Bar 1..6    Scale 0 -> 100 % from the bottom edge, each as the line passes over it
       Arrow Line  Trim Paths End 0 -> 100 %  (draws the zigzag)
       Arrow Head  Scale 0 -> 100 % as the line starts its last climb; Position follows the tip.
+      (all driven by Progress in the main comp)
 
     Graph geometry is measured from the reference icon (six bars cut parallel to a 45-degree zigzag,
     open two-stroke arrow head).  LIGHT_SCENE = true (default): white scene, black graph, blue/cyan light
@@ -131,12 +135,38 @@
         for (i = 1; i <= fx.numProperties; i++) if (fx.property(i).matchName === match) return fx.property(i).property(prop);
         return null;
     }
-    function key(prop, t0, v0, t1, v1) { prop.setValueAtTime(t0, v0); prop.setValueAtTime(t1, v1); }
+    // ---- one master control: every animated property is an expression of Controls > Progress (0 -> 100),
+    // which runs the choreography below from 0 s to T_END.  Ease Progress and everything follows.
+    var T_END = DUR - 0.4, MAIN = "", PROG = "";
+    function uniqueName(base) {   // expressions find the Controls layer by comp name, so never reuse one
+        var n = base, k = 2, i, used;
+        do {
+            used = false;
+            for (i = 1; i <= app.project.numItems; i++) if (app.project.item(i).name === n) { used = true; break; }
+            if (used) n = base + " " + (k++);
+        } while (used);
+        return n;
+    }
+    function src(v) {
+        var i, a = [];
+        if (v instanceof Array) { for (i = 0; i < v.length; i++) a.push(src(v[i])); return "[" + a.join(", ") + "]"; }
+        return String(Math.round(v * 10000) / 10000);
+    }
+    function drive(prop, ts, vs) {   // piecewise-linear in "progress time" T; the last value stays as the static value
+        var n = ts.length, e = "linear(T, " + src(ts[n - 2]) + ", " + src(ts[n - 1]) + ", " + src(vs[n - 2]) + ", " + src(vs[n - 1]) + ")", i;
+        for (i = n - 3; i >= 0; i--)
+            e = "T < " + src(ts[i + 1]) + " ? linear(T, " + src(ts[i]) + ", " + src(ts[i + 1]) + ", " + src(vs[i]) + ", " + src(vs[i + 1]) + ") : " + e;
+        prop.setValue(vs[n - 1]);
+        prop.expression = PROG + e + ";";
+    }
+    function key(prop, t0, v0, t1, v1) { drive(prop, [t0, t1], [v0, v1]); }
     function toComp(p) { return [(p[0] - C[0]) * K + SIZE / 2, (p[1] - C[1]) * K + SIZE / 2]; }
 
     app.beginUndoGroup("Growth Arrow");
     try {
-        var c = app.project.items.addComp("Growth Arrow Graph", SIZE, SIZE, 1, DUR, FPS);   // the graph (pre-comp)
+        MAIN = uniqueName("Growth Arrow");
+        PROG = 'var T = linear(comp("' + MAIN + '").layer("Controls").effect("Progress")("Slider"), 0, 100, 0, ' + src(T_END) + ');\n';
+        var c = app.project.items.addComp(uniqueName(MAIN + " Graph"), SIZE, SIZE, 1, DUR, FPS);   // the graph (pre-comp)
         var i, j, L, v, pts, tot = totalLen();
 
         // bars: anchor on the bottom edge (layer position), top cut along the line
@@ -198,7 +228,7 @@
         // On a light scene light can't be ADDED (white + light = white), so every glow is a coloured soft halo:
         // a Drop Shadow at distance 0 (works on white), blurred blue copies, blue/cyan sparkles, normal blending.
         var graph = c, gp = graph;
-        c = app.project.items.addComp("Growth Arrow", SIZE, SIZE, 1, DUR, FPS);
+        c = app.project.items.addComp(MAIN, SIZE, SIZE, 1, DUR, FPS);
         if (BG) { L = c.layers.addSolid(BG, "Background", SIZE, SIZE, 1); L.locked = true; }
         function blend(E) { if (!LIGHT_SCENE) { try { E.blendingMode = BlendingMode.ADD; } catch (x) { } } }
         function pct(p, x) { var m = 100; try { if (p.hasMax) m = p.maxValue; } catch (e) { } return x / 100 * m; }   // opacity in the effect's own range
@@ -234,21 +264,21 @@
             effect(L, "CC Light Sweep", { "CC Light Sweep-0002": 25, "CC Light Sweep-0003": 2, "CC Light Sweep-0004": 90,
                                           "CC Light Sweep-0005": 100, "CC Light Sweep-0006": 60, "CC Light Sweep-0007": 3, "CC Light Sweep-0008": LIGHT });
             var sc2 = fxProp(L, "CC Light Sweep", "CC Light Sweep-0001");
-            if (sc2) { sc2.setValueAtTime(LINE_START + 0.2, [SIZE * 0.1, SIZE / 2]); sc2.setValueAtTime(tEnd + 0.5, [SIZE * 0.95, SIZE / 2]); }
+            if (sc2) drive(sc2, [LINE_START + 0.2, tEnd + 0.5], [[SIZE * 0.1, SIZE / 2], [SIZE * 0.95, SIZE / 2]]);
         } catch (eSweep) { }   // CC Light Sweep missing: the glow alone still lights it
         var gi;
         if (LIGHT_SCENE) {   // keyed glow: faint while drawing, flare at the end, settle
             halo(L, LIGHT_B, 40, 0);
             gi = fxProp(L, "ADBE Drop Shadow", "ADBE Drop Shadow-0002");
-            if (gi) { gi.setValueAtTime(LINE_START, pct(gi, 15)); gi.setValueAtTime(tPop, pct(gi, 45)); gi.setValueAtTime(tEnd + 0.15, pct(gi, 95)); gi.setValueAtTime(tEnd + 0.9, pct(gi, 35)); }
+            if (gi) drive(gi, [LINE_START, tPop, tEnd + 0.15, tEnd + 0.9], [pct(gi, 15), pct(gi, 45), pct(gi, 95), pct(gi, 35)]);
         } else {
             glow(L, 40, 0);
             gi = fxProp(L, "ADBE Glo2", "ADBE Glo2-0004");
-            if (gi) { gi.setValueAtTime(LINE_START, 0.3); gi.setValueAtTime(tPop, 1.2); gi.setValueAtTime(tEnd + 0.15, 2.6); gi.setValueAtTime(tEnd + 0.9, 0.7); }
+            if (gi) drive(gi, [LINE_START, tPop, tEnd + 0.15, tEnd + 0.9], [0.3, 1.2, 2.6, 0.7]);
         }
 
         // the edge light: a bezier copy of the box edge (so sparkles can find points on it)
-        var tOut = DUR - 0.4;
+        var tOut = T_END;
         function edgeLayer(name, strokes) {
             var E = c.layers.addShape(); E.name = name;
             var ev = group(E, "Light"), k;
@@ -304,6 +334,13 @@
                 'len > 0.002 ? 100 * (1 - I / N) * (0.6 + 0.4 * Math.sin(time * 23 + I * 5)) : 0;';
         }
         if (LIGHT_SCENE) halo(L, LIGHT, 14, 85); else glow(L, 18, 1.6);
+
+        // the one control: Progress 0 -> 100 (two keyframes, linear: ease them your way)
+        L = c.layers.addNull(); L.name = "Controls";
+        L.property("ADBE Effect Parade").addProperty("ADBE Slider Control").name = "Progress";
+        var pg = fxProp(L, "ADBE Slider Control", "ADBE Slider Control-0001");
+        pg.setValueAtTime(0, 0); pg.setValueAtTime(T_END, 100);
+        L.selected = true;
 
         c.openInViewer();
     } catch (e) {
