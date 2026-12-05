@@ -2030,7 +2030,7 @@
         cd = card(c, scr, "F2 home", { r: 22 }); span(cd, CUT2, sc.dur);
         popIn(cd, CUT2, 82);
         // push to the search bar (anchor moves to the bar, the bar ends up at the centre)
-        K(A(cd), [[T(62.0), [CW / 2, CH / 2]], [T(62.45), [950, 220]]], EZ.inout);
+        K(A(cd), [[T(62.0), [CW / 2, CH / 2]], [T(62.45), [950, 140]]], EZ.inout);
         K(S(cd), [[T(62.0), [82, 82]], [T(62.45), [150, 150]]], EZ.inout);
         intoCut(cd, sc.dur, 150, 1.04);
         marker(cd, T(62.58), "type: LiFePO4 solar battery");
@@ -2053,7 +2053,7 @@
         sp = 118; S(sell).setValue([sp, sp]); P(sell).setValue(aimAt([960, 340], [960, 540], sp));
         settle(sell, SW + 0.2, sp, 1.03, 0.5); intoCut(sell, sc.dur, sp, 1.04);
         mac = card(c, prod, "G2 product macro", { r: 0, shadow: false }); span(mac, MAC, SW + 0.42);
-        S(mac).setValue([260, 260]); P(mac).setValue(aimAt([480, 220], [960, 540], 260));
+        S(mac).setValue([260, 260]); P(mac).setValue(aimAt([489, 428], [960, 540], 260));
         settle(mac, MAC, 260, 1.03, 0.36);
         // If the wipe runs the wrong way in your version, set Wipe Angle to 135.
         i = fxAdd(mac, "ADBE Linear Wipe");
