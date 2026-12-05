@@ -1,7 +1,7 @@
 // ExtendScript is ES3: reject reserved words used as identifiers and ES5+/ES6 syntax that AE 2020 cannot run.
 const fs=require('fs'),path=require('path');let bad=0;
 const RES=['abstract','boolean','byte','char','class','const','debugger','double','enum','export','extends','final','float','goto','implements','import','int','interface','long','native','package','private','protected','public','short','static','super','synchronized','throws','transient','volatile','let','yield'];
-for(const f of ['TextFlow.jsx','GridForge.jsx','FastGrid.jsx']){
+for(const f of (process.argv.length>2?process.argv.slice(2):['TextFlow.jsx','GridForge.jsx','FastGrid.jsx'])){
   let src=fs.readFileSync(path.join(__dirname,'..',f),'utf8');
   // strip comments and string/regex-ish literals crudely
   src=src.replace(/\/\*[\s\S]*?\*\//g,'').replace(/\/\/[^\n]*/g,'').replace(/"(?:\\.|[^"\\\n])*"/g,'""').replace(/'(?:\\.|[^'\\\n])*'/g,"''");
