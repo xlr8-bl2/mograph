@@ -8,7 +8,8 @@
 const vm = require('vm'), fs = require('fs'), path = require('path');
 const acorn = require(fs.existsSync('/tmp/acornt/node_modules/acorn') ? '/tmp/acornt/node_modules/acorn' : 'acorn');
 const ROOT = path.join(__dirname, '..');
-const FILE = path.join(ROOT, 'animations', 'Markpedia_Parts2-6.jsx');
+const WIX = !!process.env.WIX;
+const FILE = path.join(ROOT, 'animations', WIX ? 'Markpedia_Wix_TestSection.jsx' : 'Markpedia_Parts2-6.jsx');
 
 const EFFECTS = {
   'ADBE Gaussian Blur 2': ['Blurriness', 'Blur Dimensions', 'Repeat Edge Pixels'],
@@ -215,6 +216,15 @@ const ms = Date.now() - t0;
 // ------------------------------------------------------------------ checks
 const msg = alerts.join('\n');
 console.log(msg.split('\n').slice(0, 40).join('\n'));
+if (WIX) {
+  ok(!/went wrong/.test(msg), 'no error alert');
+  const notes = (msg.split('Notes:\n')[1] || '').split('\n').filter(Boolean);
+  ok(notes.every(n => /fonts is installed/.test(n)), 'only font notes: ' + notes.filter(n => !/fonts is installed/.test(n)).join(' | '));
+  const main = allComps.find(c => /Wix test section/.test(c.name));
+  ok(main && Math.abs(main.duration - 110 / 29.97) < 1e-6, 'main comp is 110 frames at 29.97');
+  ok(items.filter(i => i.typeName === 'Footage').length === 2, '2 screens imported');
+  ['CAM slide', 'Cursor (measured path)', 'Site: s3_buyer_search', 'Prompt card', '+ Suppliers button', 'Suppliers panel'].forEach(n => ok(main.arr.some(l => l.name.indexOf(n) === 0), 'layer ' + n));
+} else {
 ok(/built scenes A B C D E F G H I J in/.test(msg), 'every scene built');
 ok(!/failed/.test(msg), 'no scene failed');
 const notes = (msg.split('Notes:\n')[1] || '').split('\n').filter(Boolean);
@@ -233,6 +243,7 @@ ok(sl.every((l, i) => i === 0 || Math.abs(l.inPoint - sl[i - 1].outPoint) < 1e-6
 const cues = master.arr.find(l => l.name === 'VO cues');
 ok(cues && cues.root.kids.find(k => k.matchName === 'ADBE Marker').keys.length >= 60, 'VO cue markers');
 ok(items.filter(i => i.typeName === 'Footage').length === 15, '15 screens imported');
+}
 // expressions
 let exBad = 0;
 exprs.forEach(e => {
