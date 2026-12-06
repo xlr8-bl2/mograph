@@ -234,11 +234,12 @@ if (FILM) {
   ok(notes.every(n => /fonts is installed/.test(n)), 'only font notes: ' + notes.filter(n => !/fonts is installed/.test(n)).join(' | '));
   const src = fs.readFileSync(FILE, 'utf8'), D = JSON.parse(src.match(/var FILM = (\{.*?\});\n/)[1]);
   const main = allComps.find(c => c.name === D.title);
+  const ARR = main.arr.filter(l => !/ \(text place\)$/.test(l.name));   // TextFlow lines get a place null each
   ok(main && Math.abs(main.duration - D.dur) < 1e-9 && main.frameRate === 60, 'film comp ' + D.dur + ' s at 60 fps');
   ok(main && !main.displayStartTime, 'comp starts at 0 (no start timecode, so scripted key times cannot shift)');
   { const nk = main.arr.find(l => l.name === 'CAM target').root.kids.find(k => k.matchName === 'ADBE Transform Group').kids.find(k => k.matchName === 'ADBE Position').keys.length, nd = D.layers.find(l => l.name === 'CAM target').props.pos.k.length;
     ok(nk === nd && nk < 30, 'camera: ' + nk + ' eased framing keys (data ' + nd + '), not baked samples'); }
-  ok(main.arr.length === D.layers.length, 'one AE layer per film layer: ' + main.arr.length + ' / ' + D.layers.length);
+  ok(ARR.length === D.layers.length, 'one AE layer per film layer: ' + ARR.length + ' / ' + D.layers.length);
   const onep = allComps.find(c => /One platform/.test(c.name)); ok(onep && onep.frameRate === 30, 'one-platform comp built');
   const cam = main.arr.find(l => l.kind === 'camera'); ok(cam && cam.autoOrient === 'AO_NONE', 'one-node camera (no auto-orient)');
   ok(cam && cam._parent && cam._parent.name === 'CAM pitch', 'camera rides the rig (target > yaw > pitch)');
@@ -251,11 +252,12 @@ if (FILM) {
     if (Math.abs(pd.out - D.dur) < 1e-6) ok(Math.abs(pre.outPoint - main.duration) < 1e-6, 'one platform runs to the end of the comp');
     else ok(Math.abs(pre.outPoint - pd.out) < 1e-6, 'one platform ends where the data says (' + pd.out + ' s)');
   }
-  const L3 = main.arr.filter(l => l.threeDLayer).length, L3d = D.layers.filter(l => l.three && l.type !== 'camera').length; ok(L3 === L3d, '3D layers: ' + L3 + ' / ' + L3d);
+  const L3 = ARR.filter(l => l.threeDLayer).length, L3d = D.layers.filter(l => l.three && l.type !== 'camera').length; ok(L3 === L3d, '3D layers: ' + L3 + ' / ' + L3d);
   // keyed values match the data, layer by layer (spot check: first and last key of every keyed transform)
   let mis = [];
   D.layers.forEach((dl, i) => {
-    const L = main.arr[main.arr.length - 1 - i]; if (!L || L.name !== dl.name) { mis.push('order ' + dl.name); return; }
+    const L = ARR[ARR.length - 1 - i]; if (!L || L.name !== dl.name) { mis.push('order ' + dl.name); return; }
+    if (dl.type === 'tf') return;           // TextFlow keys its own transform
     const tg = L.root.kids.find(k => k.matchName === 'ADBE Transform Group');
     [['pos', 'ADBE Position'], ['scale', 'ADBE Scale'], ['op', 'ADBE Opacity'], ['rx', 'ADBE Rotate X'], ['ry', 'ADBE Rotate Y']].forEach(([p, mn]) => {
       const P = dl.props[p]; if (!P || !P.k) return; const q = tg && tg.kids.find(k => k.matchName === mn);
@@ -267,10 +269,17 @@ if (FILM) {
   { const np = D.layers.filter(l => l.type !== 'adjust' && !l.props.pos).map(l => l.name);
     ok(np.length === 0, 'every layer writes its position (AE would otherwise put it at the comp centre): ' + np.join(', '));
     const bad = [];
-    D.layers.forEach((dl, i) => { const L = main.arr[main.arr.length - 1 - i], P = dl.props.pos; if (!L || !P || P.k || dl.type === 'adjust') return;
+    D.layers.forEach((dl, i) => { const L = ARR[ARR.length - 1 - i], P = dl.props.pos; if (!L || !P || P.k || dl.type === 'adjust' || dl.type === 'tf') return;
       const q = L.root.kids.find(k => k.matchName === 'ADBE Transform Group').kids.find(k => k.matchName === 'ADBE Position');
       const v = [].concat(q._v), w = [].concat(P.v); if (Math.abs(v[0] - w[0]) > 1e-6 || Math.abs(v[1] - w[1]) > 1e-6) bad.push(dl.name + ' ' + v + ' vs ' + w); });
     ok(bad.length === 0, 'static positions in AE match the data: ' + bad.slice(0, 5).join(' | ')); }
+  { const tfs = D.layers.filter(l => l.type === 'tf'), bad = [];
+    tfs.forEach(dl => { const L = main.arr.find(l => l.name === dl.name && l.kind === 'text'), pl = main.arr.find(l => l.name === dl.name + ' (text place)');
+      if (!L) { bad.push(dl.name + ': no text layer in the film comp'); return; }
+      if (!L.threeDLayer) bad.push(dl.name + ': not 3D');
+      if (!pl || L._parent !== pl) bad.push(dl.name + ': not on its place null');
+      else if (dl.parent && pl._parent !== main.arr.find(l => l.kind !== 'text' && l.name === D.layers.find(q => q.id === dl.parent).name)) bad.push(dl.name + ': place null not on its scene parent'); });
+    if (tfs.length) ok(bad.length === 0, 'every TextFlow line is a 3D text layer in the film comp, on its scene parent: ' + bad.slice(0, 5).join(' | ')); }
   ok(mis.length === 0, 'AE layers carry the film data\n  ' + mis.slice(0, 15).join('\n  '));
   const blurs = main.arr.filter(l => (l.root.kids.find(k => k.matchName === 'ADBE Effect Parade') || { kids: [] }).kids.some(k => k.matchName !== 'ADBE Gaussian Blur 2'));
   ok(blurs.length === 0, 'Gaussian Blur is the only effect in the film');

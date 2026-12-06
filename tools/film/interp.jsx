@@ -25,16 +25,17 @@
     // a TextFlow phrase: its own comp (the size of the text box), built by TextFlow itself - real text animators,
     // no expressions - and placed in the world like a card. Comp times line up with the film comp (start time 0).
     function tfHex(h) { return [parseInt(h.substr(1, 2), 16) / 255, parseInt(h.substr(3, 2), 16) / 255, parseInt(h.substr(5, 2), 16) / 255, 1]; }
-    function tfComp(D0, into) {
-        var T = $.global.TextFlow, a = FILM.assets[D0.src], x = D0.tf, c, r, o, i;
+    // built straight into the film comp: a real 3D text layer, so the film's camera, depth and parents move it.
+    // TextFlow keys its own position round the comp centre; an offset null puts that centre on the layer's place.
+    function tfText(D0, c) {
+        var T = $.global.TextFlow, x = D0.tf, r, o, i;
         if (!T) throw new Error("TextFlow did not load");
-        c = app.project.items.addComp("Text: " + D0.name, a.w, a.h, 1, FILM.dur, FILM.fps); c.parentFolder = into;
         o = { font: x.bold ? "Arial-BoldMT" : "ArialMT", size: x.size, tracking: x.tracking || 0,
               colors: { a: tfHex(x.colors.a), b: tfHex(x.colors.b), dark: tfHex(x.colors.dark), bg: tfHex(x.colors.bg || "#FFFFFF") },
               accentMode: null, depth: false, extend: false, overlap: 0, tweak: {} };
         r = T.buildPhrase(c, x.raw, x.S, o, x.start);
         for (i = 0; i < r.warnings.length; i++) MK.warn.push(D0.name + ": " + r.warnings[i]);
-        return c;
+        return r.layer;
     }
     function shapeLayer(comp, L) {
         var S0 = SL(comp, L.name), gi = addGroup(S0, "shape"), ii, g;
@@ -84,9 +85,14 @@
                 if (D0.props.tr) { lay.timeRemapEnabled = true; }
             }
             else if (D0.type === "tf") {
-                if (!made._tfFold) { made._tfFold = app.project.items.addFolder("text (TextFlow)"); made._tfFold.parentFolder = MK.folder; }
-                lay = comp.layers.add(tfComp(D0, made._tfFold));
-                try { lay.collapseTransformation = true; } catch (eC) { }
+                p = (D0.props.pos && D0.props.pos.v) || [0, 0, 0];
+                m = comp.layers.addNull(comp.duration); m.name = D0.name + " (text place)"; m.threeDLayer = true;
+                m.property("ADBE Transform Group").property("ADBE Anchor Point").setValue([0, 0, 0]);
+                m.property("ADBE Transform Group").property("ADBE Position").setValue([p[0] - CW / 2, p[1] - CH / 2, p[2] || 0]);
+                try { m.inPoint = D0.in; m.outPoint = D0.out; } catch (eN) { }
+                if (!made._tfOff) made._tfOff = {};
+                made._tfOff[D0.id] = m;
+                lay = tfText(D0, comp);
             }
             else if (D0.type === "text") {
                 lay = TXT(comp, " ", { size: D0.fsize, color: D0.color.replace("#", ""), just: D0.just, track: D0.track || 0, font: D0.font && D0.font.bold ? VIDEO_BOLD : VIDEO_FONT, name: D0.name });
@@ -106,9 +112,9 @@
             if (D0.blend === "add") lay.blendingMode = BlendingMode.ADD;
             // transform
             P = D0.props;
-            if (D0.type !== "camera" && D0.type !== "adjust") setP(A(lay), P.anchor, "anchor", three);
-            if (D0.type !== "adjust") setP(tr(lay, "ADBE Position"), P.pos, "pos", three);
-            if (D0.type !== "camera") setP(S(lay), P.scale, "scale", three);
+            if (D0.type !== "camera" && D0.type !== "adjust" && D0.type !== "tf") setP(A(lay), P.anchor, "anchor", three);
+            if (D0.type !== "adjust" && D0.type !== "tf") setP(tr(lay, "ADBE Position"), P.pos, "pos", three);
+            if (D0.type !== "camera" && D0.type !== "tf") setP(S(lay), P.scale, "scale", three);
             if (three) { setP(tr(lay, "ADBE Rotate X"), P.rx, "rx", true); setP(tr(lay, "ADBE Rotate Y"), P.ry, "ry", true); }
             setP(tr(lay, "ADBE Rotate Z"), P.rz, "rz", three);
             if (D0.type !== "camera" && D0.type !== "null") setP(O(lay), P.op, "op", three);
@@ -151,7 +157,13 @@
         }
         // parents, without After Effects compensating the child
         for (i = 0; i < FILM.layers.length; i++) {
-            D0 = FILM.layers[i]; if (!D0.parent) continue;
+            D0 = FILM.layers[i];
+            if (made._tfOff && made._tfOff[D0.id]) {      // text -> its place null -> the scene parent
+                if (D0.parent) made._tfOff[D0.id].setParentWithJump ? made._tfOff[D0.id].setParentWithJump(made[D0.parent]) : (made._tfOff[D0.id].parent = made[D0.parent]);
+                if (typeof made[D0.id].setParentWithJump === "function") made[D0.id].setParentWithJump(made._tfOff[D0.id]); else made[D0.id].parent = made._tfOff[D0.id];
+                continue;
+            }
+            if (!D0.parent) continue;
             if (typeof made[D0.id].setParentWithJump === "function") made[D0.id].setParentWithJump(made[D0.parent]); else made[D0.id].parent = made[D0.parent];
         }
         for (i = 0; i < FILM.markers.length; i++) marker(cam || comp.layer(1), FILM.markers[i][0], FILM.markers[i][1]);
