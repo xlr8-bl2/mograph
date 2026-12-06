@@ -89,9 +89,9 @@ function build() {
     [33.45, [1640, 380, 5800], 5, -3, 3050, 'H'],                      // the carousel
     [35.05, [3000, 430, 5950], -14, -2, 2650, 'H'],                    // round to the meeting
     [36.4, [3230, 430, 5950], -19, -2, 2500, 'S'],                     // settle in on the bubbles
-    [37.75, [4150, 560, 6100], -12, -2, 2350, 'H'],                    // overseas offices
-    [39.45, [5300, 560, 6100], -2, -2, 2550, 'H'],                     // sales teams
-    [40.6, [5450, 580, 6100], 4, -3, 4500, 'H'],                       // all three
+    [37.75, [4150, 470, 6100], -12, -2, 2350, 'H'],                    // overseas offices
+    [39.45, [5300, 480, 6100], -2, -2, 2550, 'H'],                     // sales teams
+    [40.6, [6200, 500, 6100], 7, -3, 2600, 'H'],                       // keep tracking: distribution networks
     [42.25, MAPT, 2, -48, 2650, 'H'],                                  // tilt down onto Africa
     [44.95, [MAPT[0] + 120, MAPT[1], MAPT[2] + 60], 17, -41, 2350, 'S'],// slow orbit over the map
     [ONEP0, ONEP, 0, 0, 2666.7, 'W'],                                  // whip, land full frame on one platform
@@ -321,8 +321,8 @@ function build() {
     p.key('rx', t - 0.5, -90).key('rx', t + 0.25, 0, 'O');
     p.key('op', t - 0.5, 0, 'hold').key('op', t - 0.2, 100, 'S');
     p.key('blur', t - 0.5, 24, 'hold').key('blur', t + 0.25, 0, 'O');
-    const ls = 6200 / s;                       // the label reads at 62 % in the world
-    const l = img(lab, lab + ' (label)', [A.w / 2, A.h + 95 * 100 / s, -2], ls, { parent: p }).span(t - 0.3, 41.7);
+    const ls = 11000 / s;                      // the label reads at 110 % in the world
+    const l = img(lab, lab + ' (label)', [A.w / 2, A.h + 120 * 100 / s, -2], ls, { parent: p }).span(t - 0.3, 41.7);
     blurIn(l, t + 0.05, ls, { d: 0.5, k: 0.9 });
     // ...and all of them fall away: none of it is needed
     const t2 = 40.95 + 0.08 * i;
@@ -423,8 +423,8 @@ function build() {
     { text: 'your', size: 70, bold: true, y: 82, cues: [32.02] },
     { text: 'products.', size: 70, bold: true, color: REDH, y: 164, cues: [32.24] }], { just: 'L', out: 32.55, dof: false });
   // 36.48 "without investing in ...": one word holds the whole beat, the costs stand up beside it and fall away
-  typeset('Without', grp('Without', [4020, 230, 5650], 36.4, 41.7), [
-    { text: 'Without', size: 170, bold: true, color: REDH, y: 0, cues: [36.48] }], { just: 'C', out: 40.95 });
+  typeset('Without', grp('Without', [4250, 215, 5700], 36.4, 41.7), [
+    { text: 'Without', size: 150, bold: true, color: REDH, y: 0, cues: [36.48] }], { just: 'C', out: 40.95 });
   // 41.46 "New customers, new sales opportunities, lower market entry costs": three lines over the map
   typeset('Map lines', cbb, [
     { text: 'New customers.', size: 64, bold: true, y: -250, cues: [41.46, 41.60] },
@@ -477,8 +477,12 @@ function build() {
 
   // ================================================================ the map -> one platform transition goes through a full-frame Gaussian blur
   // (an adjustment layer on top of everything): it rises with the whip, peaks as the one-platform frame appears, settles as it lands
-  const tb = add({ type: 'adjust', name: 'Transition blur (adjustment)', three: false, mb: false }).span(45.2, 46.55);
-  tb.key('blur', 45.2, 0, 'hold').key('blur', 45.86, 70, 'I').key('blur', 46.5, 0, 'O');
+  const whoosh = (name, t0, tp, t1, peak) => {
+    const L = add({ type: 'adjust', name: 'Transition blur: ' + name + ' (adjustment)', three: false, mb: false }).span(t0, t1 + 0.05);
+    L.key('blur', t0, 0, 'hold').key('blur', tp, peak, 'I').key('blur', t1, 0, 'O');
+  };
+  whoosh('costs to map', 40.95, 41.32, 41.8, 55);     // the panels fall and the camera tilts down onto Africa inside it
+  whoosh('map to one platform', 45.2, 45.86, 46.5, 70);
 
   // ---------------------------------------------------------------- markers (voiceover)
   [[21.92, 'connects verified Chinese suppliers'], [23.94, 'directly with serious African business buyers'], [26.74, 'through an integrated marketplace'],
