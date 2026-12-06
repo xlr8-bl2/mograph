@@ -18,7 +18,7 @@ function load() {
 function phrase(raw, sel, start, end, o = {}) {
   const T = load();
   let S = T.fromBase(T.compose(sel), o.tweak || {});
-  S = Object.assign({}, S, o.over || {});
+  S = Object.assign({}, S, o.over || {}, { depth: 0, tilt: 0 });   // flat in its own comp: the film's camera does the depth
   const mk = T.parseMarkup(raw), U = S.unit === 1 ? Math.max(1, mk.letters) : S.unit === 2 ? Math.max(1, mk.words.length) : S.unit === 3 ? mk.lines : 1;
   const P = T.plan(S, mk);
   let Tm = T.timing(S, U, P);

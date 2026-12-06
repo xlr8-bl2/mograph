@@ -166,7 +166,7 @@ function build() {
   function text(name, raw, sel, start, end, o) {
     const size = o.size || 96, bold = o.bold !== false, plain = raw.replace(/[{}]/g, '').split(/\s*\/\/\s*/);
     const wmax = Math.max(...measure(plain.map(l => [l, size, bold])));
-    const w = Math.ceil(wmax * 1.25 + size * 3), h = Math.ceil(size * (1.2 * plain.length + 2.4));
+    const w = Math.max(1920, Math.ceil(wmax * 1.25 + size * 3)), h = 1080;
     const ph = TFX.phrase(raw, sel, start, end, { tweak: o.tweak, over: o.over });
     for (const s of shown) if (start < s[1] - 0.02 && s[0] < start + ph.life - 0.02) throw new Error('two texts at once: ' + name + ' / ' + s[2]);
     shown.push([start, start + ph.life, name]);
@@ -417,6 +417,26 @@ function build() {
 
   // ================================================================ 74.95 "Visit www.markpedia.com": the form bounces open into the browser
   const BRW = 1180, BRH = 736, TOP = 64;
+  // everything that lives on the card stays inside it while it morphs (the card's own size, every frame)
+  function CLIP() {
+    const CORE = require('./core'), cs = (() => { const rows = F.rowsOf(card.props.size, 'card'); return t => CORE.val({ k: rows }, t); })();
+    const inter = (a, b) => [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.max(Math.max(a[1], b[1]), Math.min(a[3], b[3]))];
+    const clipTo = (L, ox, oy, k, cx, cy, t0, t1) => {
+      const rows = F.rowsOf(L.props.mask, L.name), own = t => CORE.val({ k: rows }, t);
+      L.bake('mask', t => { const s = cs(t); return inter(own(t), [cx - s[0] / 2 / k - ox / k, cy - s[1] / 2 / k - oy / k, cx + s[0] / 2 / k - ox / k, cy + s[1] / 2 / k - oy / k]).map(v => +v.toFixed(2)); }, t0, t1, 0.3);
+    };
+    clipTo(home, 0, -BRH / 2 + TOP + 540 * HS / 100, HS / 100, 960, 540, 75.6, 78.6);
+    clipTo(reg, 0, 0, REGW / 440, 220, 448, 73.55, 75.4);
+    bar.bake('size', t => [Math.min(BRW, cs(t)[0]), TOP], 75.3, 78.4, 0.3);
+    bar.bake('pos', t => [0, -cs(t)[1] / 2, -1], 75.3, 78.4, 0.3);
+    bar2.bake('size', t => [Math.min(BRW, cs(t)[0]), 22], 75.5, 78.4, 0.3);
+    bar2.bake('pos', t => [0, -cs(t)[1] / 2 + TOP - 11, -1], 75.5, 78.4, 0.3);
+    browserDots.forEach((d, i) => d.bake('pos', t => [-cs(t)[0] / 2 + 34 + 26 * i, -cs(t)[1] / 2 + TOP / 2, -2], 75.5, 78.4, 0.3));
+    const fr = F.rowsOf(field.props.size, 'field'), fs = t => CORE.val({ k: fr }, t);
+    field.bake('size', t => [Math.max(0, Math.min(fs(t)[0], cs(t)[0] - 220)), 38], 75.5, 78.4, 0.3);
+    field.bake('pos', t => [0, -cs(t)[1] / 2 + TOP / 2, -2], 75.5, 78.4, 0.3);
+    urlP.bake('pos', t => [0, -cs(t)[1] / 2 + TOP / 2, -4], 75.7, 78.0, 0.3);
+  }
   bounce(card, 'size', 74.95, 0.7, [REGW, REGH], [BRW, BRH], 0.06);
   card.key('round', 74.95, 22).key('round', 75.4, 18, 'H');
   cardSh.key('size', 73.5, [2 * SR, 2 * SR]).key('size', 74.05, [REGW * 0.92, REGH * 0.92], 'H').key('size', 74.95, [REGW * 0.92, REGH * 0.92]).key('size', 75.6, [BRW * 0.94, BRH * 0.9], 'H');
@@ -466,6 +486,7 @@ function build() {
   const idP = add({ type: 'null', name: 'WeChat ID', parent: M, pos: [0, WCH / 2 - 96, -4] }).span(79.0, 82.0);
   text('WeChat ID', 'WeChat: {Shunlian 16886}', { arrive: 'type', leave: 'fade', colour: 'marked' }, 79.2, 81.95, { size: 38, parent: idP, tracking: 0, over: { stagger: 0.06 } });
 
+  CLIP();
   // ================================================================ 82.0 "Markpedia, your gateway to the African market": the card closes into the mark
   const MKS = 0.62, LW = 1700 * MKS, MARKX = -LW / 2 + 197.5 * MKS, WORDX = -LW / 2 + (395 + 652.5) * MKS;
   bounce(card, 'size', 82.0, 0.55, [WCW, WCH], [300, 300], 0.06);
