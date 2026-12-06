@@ -263,6 +263,8 @@ const section = String.raw`
             for (i = 0; i < D.CARDS.length; i++) items[D.CARDS[i].n] = imp(dashDir + D.CARDS[i].n + ".png", fold);
             fold = app.project.items.addFolder("badge art (swap for official logos)"); fold.parentFolder = MK.folder;
             for (i = 0; i < D.BADGES.length; i++) ART[D.BADGES[i].id] = imp(artDir + D.BADGES[i].art + ".png", fold);
+            fold = app.project.items.addFolder("background light"); fold.parentFolder = MK.folder;
+            n = ["bg_glow_periwinkle", "bg_glow_lilac", "bg_halo_ring", "bg_crescent"]; for (i = 0; i < n.length; i++) { ART[n[i]] = imp(artDir + n[i] + ".png", fold); if (!ART[n[i]]) throw new Error("missing art/" + n[i] + ".png"); }
 
             comp = app.project.items.addComp("Markpedia - One platform (VO 46.07-52.37)", CW, CH, 1, D.DUR, D.FPS);
             comp.parentFolder = MK.folder; comp.motionBlur = true;
@@ -272,18 +274,19 @@ const section = String.raw`
             bg = nul(comp, "BG (parallax: half the camera push)");
             P(bg).expression = "[960 - 3 * time, 540 - 1.5 * time];";
             S(bg).expression = "var s = thisComp.layer(\"CAM\").transform.scale[0]; var v = 100 + (s - 100) * 0.45; [v, v];";
-            L = glow(comp, "BG glow periwinkle (sweeps the top edge)", "BAC6F0", 760, 600, 0, 0, 300, 90); pj(L, bg);
+            // soft shapes are the preview's own gradients rendered to PNG (no blur effect: AE blur on hard shapes leaves edges)
+            L = comp.layers.add(ART.bg_glow_periwinkle); L.name = "BG glow periwinkle (sweeps the top edge)"; pj(L, bg);
             P(L).expression = "[130 + 130 * time - 960, -70 + 10 * time - 540];";
-            L = glow(comp, "BG glow lilac (bottom right)", "E5DCFA", 700, 540, 0, 0, 300, 85); pj(L, bg);
+            L = comp.layers.add(ART.bg_glow_lilac); L.name = "BG glow lilac (bottom right)"; pj(L, bg);
             P(L).expression = "[1800 - 60 * time - 960, 960 - 20 * time - 540];";
             var halo = nul(comp, "Halo (centred on the orbit)"); pj(halo, bg); P(halo).setValue([0, -20]);
             KE(S(halo), 4.9, [100, 100], 6.0, [80, 80], D.EZ.HOUSE);
             S(halo).expression = "var k = 1 + 0.012 * time; [value[0] * k, value[1] * k];";
-            L = SL(comp, "Halo ring"); gi = addGroup(L, "ring"); ellItem(L, gi, 1074, 1074); strokeItem(L, gi, "BECEF0", 210); O(L).setValue(75); blur(L, 200); pj(L, halo); P(L).setValue([0, 0]);
+            L = comp.layers.add(ART.bg_halo_ring); L.name = "Halo ring"; pj(L, halo); P(L).setValue([0, 0]);
             var piv = nul(comp, "Halo crescent pivot (turns to the topic)"); pj(piv, halo); P(piv).setValue([0, 0]);
             K(R(piv), [[1.7, 45, null, 75], [2.7, 180, 90, 75], [3.25, 180, 75, 75], [4.25, 380, 90, 75], [4.75, 380, 75, 75], [5.8, 540, 90, null]]);
             R(piv).expression = "value + 7 * time;";
-            L = glow(comp, "Halo crescent (warm)", "F0B2BE", 300, 560, 0, 0, 240, 75); pj(L, piv); P(L).setValue([390, 0]);
+            L = comp.layers.add(ART.bg_crescent); L.name = "Halo crescent (warm)"; pj(L, piv); P(L).setValue([390, 0]);
 
             // ======== camera rig: constant push + slow pan, push-in on "one platform"
             cam = nul(comp, "CAM");

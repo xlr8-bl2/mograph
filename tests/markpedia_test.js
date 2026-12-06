@@ -228,7 +228,7 @@ if (ONEP) {
   ok(notes.every(n => /fonts is installed/.test(n)), 'only font notes: ' + notes.filter(n => !/fonts is installed/.test(n)).join(' | '));
   const main = allComps.find(c => /One platform/.test(c.name));
   ok(main && Math.abs(main.duration - 6.3) < 1e-9 && main.frameRate === 30, 'main comp is 6.3 s at 30 fps');
-  ok(items.filter(i => i.typeName === 'Footage').length === 20, '20 footage items (base, 14 cards, 5 badge arts): ' + items.filter(i => i.typeName === 'Footage').length);
+  ok(items.filter(i => i.typeName === 'Footage').length === 24, '24 footage items (base, 14 cards, 5 badge arts, 4 background lights): ' + items.filter(i => i.typeName === 'Footage').length);
   ['CAM', 'CTRL', 'DASH plane', 'Camera (perspective 2600)', 'Dashboard base (empty wells)', 'kpi2', 'alert1', 'bar 7', 'Hero row (morph)', 'Hero row: content (fades in)',
    'b1 wechatpay (morph)', 'b5 parcel (morph)', 'Sidebar glow: payment', 'Cursor (anchor at the tip)', 'Orbit guide', 'Halo ring', 'Payout line'].forEach(n => ok(main.arr.some(l => l.name === n), 'layer ' + n));
   const L3 = main.arr.filter(l => l.threeDLayer).length; ok(L3 >= 40, '3D layers: ' + L3);
