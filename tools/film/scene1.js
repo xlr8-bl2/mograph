@@ -88,7 +88,8 @@ function build() {
     [23.9, [760, 590, 0], 14, -4, 3650, 'H'],                          // pull back, turn onto the suppliers
     [25.75, [2650, 585, 0], -15, -3, 3150, 'H'],                       // follow the line across to the buyers
     [29.2, [1700, 520, 4950], -1.5, -0.5, 4000, 'P'],                  // fly through the buyers into the page
-    [30.8, [1469, 365, 4300], 0, 0, 2250, 'H'],                        // push into the hero / handshake
+    [29.95, HERO, 0, 0, 2300, 'H'],                                    // centred on the banner as it becomes the handshake
+    [30.8, HERO, 0, 0, 2200, 'S'],                                     // a slow push while it plays, full frame
     [31.8, STORE, 0, 0, 2666.7, 'P'],                                  // dive through to the storefront
     [32.5, STORE, 0, 0, 2560, 'S'],                                    // centred while it builds, a slow push
     [33.45, [1640, 380, 5800], 5, -3, 3050, 'H'],                      // the carousel
@@ -271,7 +272,7 @@ function build() {
   vid.key('pos', 29.5, lerpV(HERO0, HERO, 0.62)).key('pos', 29.9, HERO, 'H');
   vid.key('op', 29.5, 0, 'hold').key('op', 29.9, 100, 'S');
   vid.key('mask', 29.5, [0, 171, 1920, 909], 'hold').key('mask', 29.95, [0, 171, 1920, 909], 'hold').key('mask', 30.75, [0, 0, 1920, 1080], 'H');
-  vid.key('scale', 30.3, S3(81.35)).key('scale', 31.5, S3(88), 'I');
+  vid.key('scale', 29.95, S3(81.35)).key('scale', 30.75, S3(88), 'H').key('scale', 31.5, S3(93), 'I');   // opens to more than full frame (full = 100 x dist / 2666.7)
   blurOut(vid, 31.2, null, { d: 0.42, b: 40 });
 
   // ================================================================ 31.7 "Showcase your products": the storefront, its cards rise into a carousel
@@ -433,7 +434,11 @@ function build() {
         const L = add({ type: 'text', name: name + ': ' + w, parent, text: w, fsize: ln.size, color: ln.color || INK, just: 'L', font: { bold: !!ln.bold }, pos: [x, ln.y + 46, 0], dof: o.dof }).span(t - 0.05, tOut + 0.5);
         if (o.pitch) L.bake('rx', pitF, t - 0.05, tOut + 0.5, 0.05);
         const dIn = Math.min(0.75, tOut - t - 0.02);
-        L.key('pos', t, [x, ln.y + 46, 0], 'hold').key('pos', t + dIn, [x, ln.y, 0], 'O').key('pos', tOut, [x, ln.y - 8, 0], 'lin').key('pos', tOut + 0.45, [x, ln.y - 40, 0], 'I');
+        // enters with a bounce: rises past its place, dips back, settles (position and a little scale)
+        const f = Math.min(1, (tOut - t - 0.03) / 0.68), b1 = t + 0.3 * f, b2 = t + 0.5 * f, b3 = t + 0.68 * f;
+        L.key('pos', t, [x, ln.y + 70, 0], 'hold').key('pos', b1, [x, ln.y - 14, 0], 'O').key('pos', b2, [x, ln.y + 4, 0], 'S').key('pos', b3, [x, ln.y, 0], 'S');
+        L.key('pos', tOut, [x, ln.y - 8, 0], 'lin').key('pos', tOut + 0.45, [x, ln.y - 40, 0], 'I');
+        L.key('scale', t, [72, 72, 100], 'hold').key('scale', b1, [106, 106, 100], 'O').key('scale', b2, [98, 98, 100], 'S').key('scale', b3, [100, 100, 100], 'S');
         L.key('op', t, 0, 'hold').key('op', t + Math.min(0.28, dIn), 100, 'S').key('op', tOut, 100).key('op', tOut + 0.45, 0, 'I');
         L.key('blur', t, 24, 'hold').key('blur', t + Math.min(0.6, dIn), 0, 'O').key('blur', tOut, 0).key('blur', tOut + 0.45, 28, 'I');
         out.push(L);
