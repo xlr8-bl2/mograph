@@ -235,7 +235,8 @@ if (FILM) {
   const src = fs.readFileSync(FILE, 'utf8'), D = JSON.parse(src.match(/var FILM = (\{.*?\});\n/)[1]);
   const main = allComps.find(c => c.name === D.title);
   ok(main && Math.abs(main.duration - D.dur) < 1e-9 && main.frameRate === 60, 'film comp ' + D.dur + ' s at 60 fps');
-  ok(main && Math.abs(main.displayStartTime - D.T0) < 1e-9, 'timecode starts at the voiceover time ' + D.T0.toFixed(3));
+  ok(main && !main.displayStartTime, 'comp starts at 0 (no start timecode, so scripted key times cannot shift)');
+  ok(main.arr.find(l => l.name === 'CAM target').root.kids.find(k => k.matchName === 'ADBE Transform Group').kids.find(k => k.matchName === 'ADBE Position').keys.length === 15, 'camera: 15 eased framing keys, not baked samples');
   ok(main.arr.length === D.layers.length, 'one AE layer per film layer: ' + main.arr.length + ' / ' + D.layers.length);
   const onep = allComps.find(c => /One platform/.test(c.name)); ok(onep && onep.frameRate === 30, 'one-platform comp built');
   const cam = main.arr.find(l => l.kind === 'camera'); ok(cam && cam.autoOrient === 'AO_NONE', 'one-node camera (no auto-orient)');

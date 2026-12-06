@@ -75,43 +75,44 @@ function build() {
   const MAPT = [5420, 1150, 7700];                      // where the camera looks on the map
   const ONEP = [7600, 560, 9200];                       // the one-platform plane (ends exactly full frame)
   const HERO = [1469, 363, 4300], STORE = [1469, 363, 6200], CAR = [1469, 400, 5650], MEET = [3150, 430, 5950];
-  const WP = [ // t, target, yaw, pitch, dist
-    [T0, [960, 540, 0], 0, 0, 2666.7, 'stop'],
-    [21.95, [955, 541, 0], 0.6, -0.3, 2730],
-    [23.0, [820, 575, 0], 9, -3, 3250],
-    [23.94, [760, 590, 0], 14, -4, 3650],
-    [24.7, [1520, 560, 0], 4, -3, 3500],
-    [25.45, [2380, 560, 0], -9, -2, 3300],
-    [26.7, [2700, 585, 0], -17, -3, 3150],
-    [27.6, [2350, 480, 1900], -9, -2, 3500],
-    [28.6, [1800, 520, 4400], -3, -1, 4000],
-    [29.15, [1700, 520, 4950], -1.5, -0.5, 4000],
-    [29.9, [1490, 380, 4320], 0, 0, 2950],
-    [30.75, [1469, 365, 4300], 0, 0, 2250],
-    [31.25, [1469, 364, 4700], 0, 0, 2400],
-    [31.75, STORE, 0, 0, 2666.7],
-    [32.6, [1480, 380, 6000], 2, -2, 2850],
-    [33.4, [1640, 380, 5800], 5, -3, 3050],
-    [34.1, [2050, 390, 5800], -2, -3, 3000],
-    [35.0, [3000, 430, 5950], -14, -2, 2650],
-    [36.35, [3230, 430, 5950], -19, -2, 2500],
-    [37.6, [4150, 560, 6100], -12, -2, 2350],
-    [38.55, [4450, 560, 6100], -8, -2, 2450],
-    [39.5, [5300, 560, 6100], -2, -2, 2550],
-    [40.55, [5450, 580, 6100], 4, -3, 4500],
-    [41.3, [5500, 900, 7000], 5, -28, 3600],
-    [42.2, MAPT, 2, -48, 2650],
-    [43.6, [MAPT[0] + 40, MAPT[1], MAPT[2] + 20], 10, -45, 2450],
-    [44.9, [MAPT[0] + 120, MAPT[1], MAPT[2] + 60], 17, -41, 2350],
-    [45.55, [6900, 760, 8800], 7, -10, 2900],
-    [ONEP0, ONEP, 0, 0, 2666.7, 'stop'],
+  // One deliberate camera move per beat, each with the house ease (75/90) unless named: P push, W whip, S soft.
+  // Each move starts where the last one lands; a slow linear drift on its own null keeps the camera alive between.
+  const WP = [ // t, target, yaw, pitch, dist, ease arriving here
+    [T0, [960, 540, 0], 0, 0, 2666.7],
+    [23.9, [760, 590, 0], 14, -4, 3650, 'H'],                          // pull back, turn onto the suppliers
+    [25.75, [2650, 585, 0], -15, -3, 3150, 'H'],                       // follow the line across to the buyers
+    [29.2, [1700, 520, 4950], -1.5, -0.5, 4000, 'P'],                  // fly through the buyers into the page
+    [30.8, [1469, 365, 4300], 0, 0, 2250, 'H'],                        // push into the hero / handshake
+    [31.8, STORE, 0, 0, 2666.7, 'P'],                                  // dive through to the storefront
+    [33.45, [1640, 380, 5800], 5, -3, 3050, 'H'],                      // the carousel
+    [35.05, [3000, 430, 5950], -14, -2, 2650, 'H'],                    // round to the meeting
+    [36.4, [3230, 430, 5950], -19, -2, 2500, 'S'],                     // settle in on the bubbles
+    [37.75, [4150, 560, 6100], -12, -2, 2350, 'H'],                    // overseas offices
+    [39.45, [5300, 560, 6100], -2, -2, 2550, 'H'],                     // sales teams
+    [40.6, [5450, 580, 6100], 4, -3, 4500, 'H'],                       // all three
+    [42.25, MAPT, 2, -48, 2650, 'H'],                                  // tilt down onto Africa
+    [44.95, [MAPT[0] + 120, MAPT[1], MAPT[2] + 60], 17, -41, 2350, 'S'],// slow orbit over the map
+    [ONEP0, ONEP, 0, 0, 2666.7, 'W'],                                  // whip, land full frame on one platform
   ];
-  const tgtF = spline(WP.map(w => [w[0], w[1], w[5]])), yawF = spline(WP.map(w => [w[0], w[2], w[5]]));
-  const pitF = spline(WP.map(w => [w[0], w[3], w[5]])), distF = spline(WP.map(w => [w[0], w[4], w[5]]));
-  const tgt = F.add({ type: 'null', name: 'CAM target' }).bake('pos', tgtF, T0, ONEP0, 0.25);
-  const yaw = F.add({ type: 'null', name: 'CAM yaw', parent: tgt }).bake('ry', yawF, T0, ONEP0, 0.02);
-  const pit = F.add({ type: 'null', name: 'CAM pitch', parent: yaw }).bake('rx', pitF, T0, ONEP0, 0.02);
-  const cam = F.add({ type: 'camera', name: 'Camera', parent: pit, mb: false }).bake('pos', t => [0, 0, -distF(t)], T0, ONEP0, 0.25);
+  const EZN = { H: [75, 90], P: [74, 74], W: [62, 29], S: [50, 50] };
+  const chan = get => t => {                     // the same curve After Effects draws between these keys
+    if (t <= WP[0][0]) return get(WP[0]); const n = WP.length; if (t >= WP[n - 1][0]) return get(WP[n - 1]);
+    let i = 0; while (WP[i + 1][0] < t) i++;
+    const e = EZN[WP[i + 1][5]], u = C.bez(e[0] / 100, e[1] / 100)((t - WP[i][0]) / (WP[i + 1][0] - WP[i][0]));
+    const a = get(WP[i]), b = get(WP[i + 1]);
+    return Array.isArray(a) ? a.map((v, d) => v + (b[d] - v) * u) : a + (b - a) * u;
+  };
+  const tgtF = chan(w => w[1]), yawF = chan(w => w[2]), pitF = chan(w => w[3]), distF = chan(w => w[4]);
+  const drift = F.add({ type: 'null', name: 'CAM drift (never stops)' });
+  drift.key('pos', T0, [0, 0, 0]).key('pos', 44.95, [150, -40, -240], 'lin').key('pos', ONEP0, [0, 0, 0], 'H');
+  const tgt = F.add({ type: 'null', name: 'CAM target', parent: drift });
+  const yaw = F.add({ type: 'null', name: 'CAM yaw', parent: tgt });
+  const pit = F.add({ type: 'null', name: 'CAM pitch', parent: yaw });
+  const cam = F.add({ type: 'camera', name: 'Camera', parent: pit, mb: false });
+  WP.forEach(w => {
+    const ez = w[5] || 'H';
+    tgt.key('pos', w[0], w[1], ez); yaw.key('ry', w[0], w[2], ez); pit.key('rx', w[0], w[3], ez); cam.key('pos', w[0], [0, 0, -w[4]], ez);
+  });
   F.camera = cam;
   F.dof = {
     amount: t => 11 * H(cl((t - 21.75) / 0.6, 0, 1)) * (1 - H(cl((t - 45.6) / 0.45, 0, 1))),
@@ -145,11 +146,11 @@ function build() {
 
   // ================================================================ 2D ground: Part 1's plate becomes the brand ground
   add({ type: 'rect', name: 'Ground', three: false, pos: [960, 540], size: [1920, 1080], fill: GROUND, mb: false });
-  const drift = (ax, ay, px, py, ph) => t => [960 + ax * Math.sin((t - T0) * px + ph), 540 + ay * Math.cos((t - T0) * py + ph)];
+  const wander = (ax, ay, px, py, ph) => t => [960 + ax * Math.sin((t - T0) * px + ph), 540 + ay * Math.cos((t - T0) * py + ph)];
   const blobs = [['blob_blue', [-520, -260], 175, 62], ['blob_pink', [560, 330], 150, 48], ['blob_lilac', [420, -380], 160, 70], ['blob_blue', [-360, 420], 120, 40]];
   blobs.forEach(([src, off, s, op], i) => {
     const L = add({ type: 'image', src, name: 'Glow ' + (i + 1), three: false, scale: [s, s], op, mb: false });
-    const d = drift(70 + 20 * i, 50, 0.21 + 0.04 * i, 0.17 + 0.05 * i, i * 1.7);
+    const d = wander(70 + 20 * i, 50, 0.21 + 0.04 * i, 0.17 + 0.05 * i, i * 1.7);
     L.bake('pos', t => { const p = d(t); return [p[0] + off[0] - 960 + 960, p[1] + off[1]]; }, T0, T1, 0.5);
   });
   const plate = add({ type: 'image', src: 'p1_plate', name: 'Part 1 plate (clean)', three: false, pos: [960, 540], mb: false }).span(T0, 22.4);

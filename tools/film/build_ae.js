@@ -39,7 +39,7 @@ const run = `
 `;
 const head = `/*
  ${D.title}. After Effects 2020 (17.x) or later, 1920x1080, 60 fps, ${D.dur.toFixed(2)} s.
- The comp's timecode starts at ${fmt(D.T0)}, so it reads the same as the voiceover and Part 1 (Part 1 ends on the frame before).
+ The comp starts at 0:00:00:00 = ${fmt(D.T0)} of the voiceover (Part 1 ends on the frame before). Place it there in your edit.
  File > Scripts > Run Script File... Keep the "Markpedia" folder next to this file (it holds layers/dashboard, art and film),
  or pick it when asked. Everything is made in one project folder named after the scene.
 

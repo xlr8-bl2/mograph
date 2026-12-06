@@ -49,7 +49,8 @@
         fold = app.project.items.addFolder("film footage"); fold.parentFolder = MK.folder;
         comp = app.project.items.addComp(FILM.title, CW, CH, 1, FILM.dur, FILM.fps);
         comp.parentFolder = MK.folder; comp.motionBlur = true;
-        try { comp.displayStartTime = FILM.T0; } catch (e0) { }
+        // the comp starts at 0 (no start timecode: scripted key times must not shift); the comment says where it sits in the film
+        try { comp.comment = "Starts at " + FILM.T0.toFixed(3) + " s of the voiceover (Part 1 ends on the frame before)."; } catch (e0) { }
         try { comp.shutterAngle = 180; } catch (e1) { }
         for (i = 0; i < FILM.layers.length; i++) {
             D0 = FILM.layers[i]; three = !!D0.three;
