@@ -69,6 +69,8 @@ function build() {
   F.asset('p1_investment', { file: 'film/p1_investment.png', w: 505, h: 95, type: 'image' });
   F.asset('clip_handshake', { file: 'film/clip_handshake.mp4', w: 1920, h: 1080, type: 'video' });
   F.asset('onep', { w: 1920, h: 1080, type: 'precomp' });
+  F.asset('bg_dots', { file: 'film/bg_dots.png', w: 2400, h: 2400, type: 'image' });
+  for (const k of ['bg_orb', 'bg_orb_blue', 'bg_orb_pink']) F.asset(k, { file: 'film/' + k + '.png', w: 400, h: 400, type: 'image' });
 
   // ---------------------------------------------------------------- the camera: one path through the world
   const MAP = [5600, 1150, 7700];                       // Africa map centre (lying flat on the floor)
@@ -252,7 +254,7 @@ function build() {
   // ================================================================ 26.74 "through an integrated marketplace": fly through, into the page
   const page = img('ui_home', 'Marketplace home page', PAGE, 100).span(26.6, 30.6);
   page.key('op', 26.7, 0, 'hold').key('op', 27.5, 100, 'S');
-  page.key('blur', 26.7, 40, 'hold').key('blur', 27.9, 0, 'O');
+  page.key('blur', 26.7, 40, 'hold').key('blur', 27.6, 24, 'O').key('blur', 28.4, 22).key('blur', 28.95, 0, 'H');
   page.key('op', 29.75, 100).key('op', 30.45, 0, 'S');
   // the hero banner on the page lifts out at "making cross-border trade easier"
   const HERO0 = [PAGE[0] - 1600 + 1339, PAGE[1] - 900 + 703, PAGE[2] - 2];
@@ -283,7 +285,7 @@ function build() {
     const phi = (i - 1.5) * 32 * Math.PI / 180, R = 600;
     const ring = [R * Math.sin(phi), 0, -R * Math.cos(phi) + 120];
     const c = img('ui_card' + i, 'Product card ' + (i + 1), flat, 50, { parent: car, ry: 0 }).span(32.2, 36.4);
-    const t = 32.24 + 0.07 * i;
+    const t = 32.62 + 0.07 * i;
     c.key('pos', t, flat).key('pos', t + 0.85, ring, 'H');
     c.key('ry', t, 0).key('ry', t + 0.85, -(i - 1.5) * 32, 'H');
     c.key('scale', t, S3(50)).key('scale', t + 0.85, S3(74), 'H');
@@ -369,9 +371,7 @@ function build() {
     }
   });
   // 43.86 "lower market entry costs": the cost bar shrinks
-  const cbb = billboard('Entry cost', [MAPT[0] + 330, MAPT[1] - 60, MAPT[2] - 600], 43.6, 46.2);
-  const ctx = add({ type: 'text', name: 'Market entry cost', parent: cbb, text: 'Market entry cost', fsize: 40, color: '#0B1B33', just: 'L', font: { bold: true }, pos: [-260, -40, 0] }).span(43.6, 46.2);
-  ctx.bake('rx', pitF, 43.6, 46.2, 0.05); blurIn(ctx, 43.86, 100, { d: 0.5, k: 0.95 });
+  const cbb = billboard('New customers, sales, lower costs', [MAPT[0] + 150, MAPT[1] - 60, MAPT[2] - 600], 41.3, 46.2);
   const bar = add({ type: 'rect', name: 'Cost bar', parent: cbb, size: [440, 34], round: 8, fill: RED, anchor: [-220, 0, 0], pos: [-260, 20, 0] }).span(43.6, 46.2);
   bar.bake('rx', pitF, 43.6, 46.2, 0.05); blurIn(bar, 43.9, 100, { d: 0.45, k: 1 });
   bar.key('scale', 44.4, [100, 100, 100]).key('scale', 45.05, [28, 100, 100], 'H');
@@ -381,6 +381,102 @@ function build() {
   onep.key('tr', 45.3, 0, 'hold').key('tr', ONEP0, 0, 'lin').key('tr', T1, T1 - ONEP0, 'lin');
   onep.key('op', 45.3, 0, 'hold').key('op', 45.6, 100, 'S');
   onep.key('blur', 45.3, 40, 'hold').key('blur', ONEP0, 0, 'O');
+
+
+  // ================================================================ kinetic type (Arial, as Part 1): one layer per word,
+  // each rises into place through a Gaussian blur on its word in the voiceover, and leaves the same way
+  const { measure } = require('./measure_text');
+  const INK = '#1F2430', REDH = '#C8102E';
+  // lines: [{ text, size, bold, color, y, cues: [time per word] }]; just 'L' or 'C'; pitch: tilt words with the camera
+  function typeset(name, parent, lines, o) {
+    const out = [];
+    for (const ln of lines) {
+      const words = ln.text.split(' '), prefix = [];
+      for (let i = 0; i < words.length; i++) prefix.push(words.slice(0, i).join(' ') + (i ? ' ' : ''));
+      const W = measure(prefix.map(p => [p, ln.size, !!ln.bold]).concat([[ln.text, ln.size, !!ln.bold]]));
+      const full = W[W.length - 1], x0 = o.just === 'C' ? -full / 2 : 0;
+      words.forEach((w, i) => {
+        const t = ln.cues[i], x = x0 + (i ? W[i] : 0), tOut = (ln.out || o.out) + 0.04 * i;
+        const L = add({ type: 'text', name: name + ': ' + w, parent, text: w, fsize: ln.size, color: ln.color || INK, just: 'L', font: { bold: !!ln.bold }, pos: [x, ln.y + 46, 0], dof: o.dof }).span(t - 0.05, tOut + 0.5);
+        if (o.pitch) L.bake('rx', pitF, t - 0.05, tOut + 0.5, 0.05);
+        const dIn = Math.min(0.75, tOut - t - 0.02);
+        L.key('pos', t, [x, ln.y + 46, 0], 'hold').key('pos', t + dIn, [x, ln.y, 0], 'O').key('pos', tOut, [x, ln.y - 8, 0], 'lin').key('pos', tOut + 0.45, [x, ln.y - 40, 0], 'I');
+        L.key('op', t, 0, 'hold').key('op', t + Math.min(0.28, dIn), 100, 'S').key('op', tOut, 100).key('op', tOut + 0.45, 0, 'I');
+        L.key('blur', t, 24, 'hold').key('blur', t + Math.min(0.6, dIn), 0, 'O').key('blur', tOut, 0).key('blur', tOut + 0.45, 28, 'I');
+        out.push(L);
+      });
+    }
+    return out;
+  }
+  const grp = (name, pos, t0, t1) => add({ type: 'null', name: name + ' (type)', pos }).span(t0, t1);
+  // 27.46 "integrated marketplace": the camera flies through the words on its way into the page
+  typeset('Integrated marketplace', grp('Integrated marketplace', [2050, 560, 2650], 27.3, 29.0), [
+    { text: 'integrated', size: 150, y: -40, cues: [27.46] },
+    { text: 'marketplace', size: 150, bold: true, y: 120, cues: [27.88] }], { just: 'C', out: 28.5, dof: false });
+  // 29.40 "making cross-border trade easier": over the handshake
+  typeset('Cross-border trade', grp('Cross-border trade', [HERO[0] - 600, HERO[1] + 150, HERO[2] - 260], 29.3, 31.6), [
+    { text: 'Cross-border trade,', size: 96, bold: true, color: '#FFFFFF', y: 0, cues: [29.40, 29.98] },
+    { text: 'made easier.', size: 96, color: '#FFFFFF', y: 112, cues: [30.10, 30.30] }], { just: 'L', out: 30.95, dof: false });
+  // 31.70 "Showcase your products"
+  // in the storefront's empty column, but brought forward in depth (same place on screen) so the lifting cards pass behind
+  const camS = [STORE[0], STORE[1], STORE[2] - 2666.7], onPage = [STORE[0] + 346 - 960, STORE[1] + 660 - 540, STORE[2] - 40], kS = (5350 - camS[2]) / (onPage[2] - camS[2]);
+  const sg = grp('Showcase', onPage.map((v, i) => camS[i] + (v - camS[i]) * kS), 31.6, 33.6); sg.set('scale', [kS * 100, kS * 100, kS * 100]);
+  typeset('Showcase', sg, [
+    { text: 'Showcase', size: 70, bold: true, y: 0, cues: [31.70] },
+    { text: 'your', size: 70, bold: true, y: 82, cues: [32.02] },
+    { text: 'products.', size: 70, bold: true, color: REDH, y: 164, cues: [32.24] }], { just: 'L', out: 32.55, dof: false });
+  // 36.48 "without investing in ...": one word holds the whole beat, the costs stand up beside it and fall away
+  typeset('Without', grp('Without', [4020, 230, 5650], 36.4, 41.7), [
+    { text: 'Without', size: 170, bold: true, color: REDH, y: 0, cues: [36.48] }], { just: 'C', out: 40.95 });
+  // 41.46 "New customers, new sales opportunities, lower market entry costs": three lines over the map
+  typeset('Map lines', cbb, [
+    { text: 'New customers.', size: 64, bold: true, y: -250, cues: [41.46, 41.60] },
+    { text: 'New sales.', size: 64, bold: true, y: -165, cues: [42.56, 42.68] },
+    { text: 'Lower entry costs.', size: 64, bold: true, color: REDH, y: -80, cues: [43.86, 44.08, 44.46] }], { just: 'L', out: 45.15, pitch: true });
+
+  // ================================================================ the world around the action
+  // dot-grid planes behind each zone: texture and parallax for the camera to move against
+  const dots = (name, pos, s, t0, t1, o = {}) => {
+    const L = img('bg_dots', 'Dot grid: ' + name, pos, s, Object.assign({ dof: false, mb: false }, o)).span(t0, t1);
+    L.key('op', t0, 0, 'hold').key('op', t0 + 0.8, o.op || 85, 'S').key('op', t1 - 0.8, o.op || 85).key('op', t1, 0, 'S');
+    L.key('blur', t0, 6, 'hold').key('blur', t1, 6, 'lin');
+    return L;
+  };
+  dots('suppliers and buyers', [1650, 600, 2300], 240, 21.8, 27.7);
+  dots('marketplace', [1500, 380, 7800], 230, 28.6, 35.8);
+  dots('meeting and costs', [4700, 560, 7900], 280, 34.2, 41.8);
+  dots('Africa floor', [MAP[0] + 200, MAP[1] + 12, MAP[2] + 200], 260, 40.9, 46.2, { rx: -90, op: 70 });
+  // orbit rings: a tilted ring around each cluster, a red dot riding it
+  const orbit = (name, c, R, t0, t1, turns, tilt) => {
+    const n = add({ type: 'null', name: 'Orbit ' + name, pos: c, rx: tilt }).span(t0, t1);
+    const ring = add({ type: 'ellipse', name: 'Orbit ring ' + name, parent: n, size: [2 * R, 2 * R], stroke: [0.56, 0.65, 0.85], sw: 2.5, rz: 0 }).span(t0, t1);
+    ring.key('rz', t0, 0, 'lin').key('rz', t1, 360 * turns, 'lin');
+    blurIn(ring, t0, 100, { d: 0.8, k: 0.6, b: 18 });
+    const dot = add({ type: 'ellipse', name: 'Orbit dot ' + name, parent: ring, size: [18, 18], fill: RED, pos: [R, 0, 0] }).span(t0, t1);
+    blurIn(dot, t0 + 0.2, 100, { d: 0.6, k: 0.3, b: 12 });
+    return [ring, dot];
+  };
+  orbit('logo', LOGO, 300, 21.9, 28.6, 0.55, 74);
+  orbit('suppliers', [SUP[0] - 40, SUP[1] + 30, 0], 560, 22.1, 28.6, -0.35, 70);
+  orbit('buyers', [BUY[0], BUY[1] + 20, 0], 560, 25.1, 28.6, 0.3, 70);
+  // soft orbs at many depths along the camera's path; depth of field turns them into bokeh. None near the lens.
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const camAt = t => { const c = C.mul(C.mul(C.mul(C.T(...tgtF(t)), C.Ry(yawF(t))), C.Rx(pitF(t))), C.T(0, 0, -distF(t))); return [c[3], c[7], c[11]]; };
+  const camPath = []; for (let t = T0; t <= ONEP0; t += 0.1) camPath.push([t, camAt(t)]);
+  const anchors = WP.map(w => w[1]);
+  let made = 0;
+  for (let k = 0; k < 400 && made < 56; k++) {
+    const A = anchors[Math.floor(rnd() * (anchors.length - 1))];
+    const p = [A[0] + (rnd() - 0.5) * 3600, A[1] + (rnd() - 0.5) * 1900, A[2] + (rnd() - 0.3) * 3400];
+    if (camPath.some(q => Math.hypot(p[0] - q[1][0], p[1] - q[1][1], p[2] - q[1][2]) < 1300)) continue;
+    const colour = rnd(), s = 10 + rnd() * 30, src = colour < 0.6 ? 'bg_orb' : colour < 0.82 ? 'bg_orb_blue' : 'bg_orb_pink';
+    // a fixed soft blur (not the depth-of-field bake): bokeh without huge blur values to render
+    const L = img(src, 'Orb ' + (++made), p, s, { op: 0, mb: false, dof: false, blur: 6 + rnd() * 14 }).span(21.7, ONEP0);
+    const opv = src === 'bg_orb' ? 60 + rnd() * 35 : 45 + rnd() * 35;
+    L.key('op', 21.7, 0).key('op', 22.6, opv, 'S');
+    const dv = [(rnd() - 0.5) * 260, (rnd() - 0.5) * 160, (rnd() - 0.5) * 200];
+    L.key('pos', 21.7, p, 'lin').key('pos', ONEP0, p.map((v, i) => v + dv[i]), 'lin');
+  }
 
   // ---------------------------------------------------------------- markers (voiceover)
   [[21.92, 'connects verified Chinese suppliers'], [23.94, 'directly with serious African business buyers'], [26.74, 'through an integrated marketplace'],
