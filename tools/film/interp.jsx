@@ -22,6 +22,20 @@
         it = app.project.importFile(new ImportOptions(f)); it.parentFolder = into;
         FILM_ITEMS[key] = it; return it;
     }
+    // a TextFlow phrase: its own comp (the size of the text box), built by TextFlow itself - real text animators,
+    // no expressions - and placed in the world like a card. Comp times line up with the film comp (start time 0).
+    function tfHex(h) { return [parseInt(h.substr(1, 2), 16) / 255, parseInt(h.substr(3, 2), 16) / 255, parseInt(h.substr(5, 2), 16) / 255, 1]; }
+    function tfComp(D0, into) {
+        var T = $.global.TextFlow, a = FILM.assets[D0.src], x = D0.tf, c, r, o, i;
+        if (!T) throw new Error("TextFlow did not load");
+        c = app.project.items.addComp("Text: " + D0.name, a.w, a.h, 1, FILM.dur, FILM.fps); c.parentFolder = into;
+        o = { font: x.bold ? "Arial-BoldMT" : "ArialMT", size: x.size, tracking: x.tracking || 0,
+              colors: { a: tfHex(x.colors.a), b: tfHex(x.colors.b), dark: tfHex(x.colors.dark), bg: tfHex(x.colors.bg || "#FFFFFF") },
+              accentMode: null, depth: false, extend: false, overlap: 0, tweak: {} };
+        r = T.buildPhrase(c, x.raw, x.S, o, x.start);
+        for (i = 0; i < r.warnings.length; i++) MK.warn.push(D0.name + ": " + r.warnings[i]);
+        return c;
+    }
     function shapeLayer(comp, L) {
         var S0 = SL(comp, L.name), gi = addGroup(S0, "shape"), ii, g;
         if (L.type === "rect") { ii = addItem(S0, gi, "ADBE Vector Shape - Rect"); I(S0, gi, ii).name = "rect"; }
@@ -63,9 +77,16 @@
             }
             else if (D0.type === "image" || D0.type === "video") { lay = comp.layers.add(filmFootage(dir, D0.src, fold)); if (D0.type === "video") { try { lay.audioEnabled = false; } catch (e3) { } } }
             else if (D0.type === "precomp") {
-                lay = comp.layers.add(onepComp);
+                // "hero_row": the paid order row of the one-platform beat (its own comp), carried on by scene 2
+                if (D0.src === "hero_row") { if (!made._hero) made._hero = heroRowComp(MK.folder); lay = comp.layers.add(made._hero); }
+                else lay = comp.layers.add(onepComp);
                 // time remapping (hold the first frame while the camera arrives); set before the in/out points so the layer may outlast its source
                 if (D0.props.tr) { lay.timeRemapEnabled = true; }
+            }
+            else if (D0.type === "tf") {
+                if (!made._tfFold) { made._tfFold = app.project.items.addFolder("text (TextFlow)"); made._tfFold.parentFolder = MK.folder; }
+                lay = comp.layers.add(tfComp(D0, made._tfFold));
+                try { lay.collapseTransformation = true; } catch (eC) { }
             }
             else if (D0.type === "text") {
                 lay = TXT(comp, " ", { size: D0.fsize, color: D0.color.replace("#", ""), just: D0.just, track: D0.track || 0, font: D0.font && D0.font.bold ? VIDEO_BOLD : VIDEO_FONT, name: D0.name });
@@ -114,7 +135,11 @@
                 mk = lay.property("ADBE Mask Parade").addProperty("ADBE Mask Atom"); mk = lay.property("ADBE Mask Parade").property(lay.property("ADBE Mask Parade").numProperties);
                 if (lay.property("ADBE Mask Parade").numProperties > 1) mk.maskMode = MaskMode.INTERSECT;
                 if (D0.feather) mk.property("ADBE Mask Feather").setValue([D0.feather, D0.feather]);
-                if (P.mask.k) { for (j = 0; j < P.mask.k.length; j++) { p = P.mask.k[j][1]; P.mask.k[j] = [P.mask.k[j][0], rrShape((p[0] + p[2]) / 2, (p[1] + p[3]) / 2, Math.max(0.5, p[2] - p[0]), Math.max(0.5, p[3] - p[1]), D0.shape && D0.shape.r ? Math.min(D0.shape.r, (p[2] - p[0]) / 2, (p[3] - p[1]) / 2) : 0), P.mask.k[j][2], P.mask.k[j][3], P.mask.k[j][4]]; } K(mk.property("ADBE Mask Shape"), P.mask.k); }
+                if (D0.circ) {      // a circle [cx, cy, r] (layer px), keyed
+                    if (P.mask.k) { for (j = 0; j < P.mask.k.length; j++) { p = P.mask.k[j][1]; P.mask.k[j] = [P.mask.k[j][0], rrShape(p[0], p[1], 2 * Math.max(0.5, p[2]), 2 * Math.max(0.5, p[2]), Math.max(0.5, p[2])), P.mask.k[j][2], P.mask.k[j][3], P.mask.k[j][4]]; } K(mk.property("ADBE Mask Shape"), P.mask.k); }
+                    else { p = P.mask.v; mk.property("ADBE Mask Shape").setValue(rrShape(p[0], p[1], 2 * p[2], 2 * p[2], p[2])); }
+                }
+                else if (P.mask.k) { for (j = 0; j < P.mask.k.length; j++) { p = P.mask.k[j][1]; P.mask.k[j] = [P.mask.k[j][0], rrShape((p[0] + p[2]) / 2, (p[1] + p[3]) / 2, Math.max(0.5, p[2] - p[0]), Math.max(0.5, p[3] - p[1]), D0.shape && D0.shape.r ? Math.min(D0.shape.r, (p[2] - p[0]) / 2, (p[3] - p[1]) / 2) : 0), P.mask.k[j][2], P.mask.k[j][3], P.mask.k[j][4]]; } K(mk.property("ADBE Mask Shape"), P.mask.k); }
                 else { p = P.mask.v; mk.property("ADBE Mask Shape").setValue(rrShape((p[0] + p[2]) / 2, (p[1] + p[3]) / 2, p[2] - p[0], p[3] - p[1], 0)); }
             }
             // Gaussian blur (edges not repeated, so a blurring layer spreads past its bounds instead of clipping)

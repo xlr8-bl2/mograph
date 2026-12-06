@@ -56,7 +56,7 @@ class Film {
   add(o) {
     const L = new Layer(this, o);
     const A = L.src && this.assets[L.src];
-    if (A && ['image', 'video', 'precomp'].includes(L.type)) {
+    if (A && ['image', 'video', 'precomp', 'tf'].includes(L.type)) {
       if (!L.props.anchor) L.props.anchor = { v: [A.w / 2, A.h / 2, 0] };     // AE footage: anchor at the centre
       L.center = [A.w / 2, A.h / 2, 0]; L.w = A.w; L.h = A.h;
     } else if (L.src && !A) throw new Error('unknown asset ' + L.src);
@@ -121,7 +121,7 @@ class Film {
   bakeDof() {
     const views = this.evaluator();
     for (const L of this.L) {
-      if (!L.three || L.dof === false || !['image', 'video', 'rect', 'ellipse', 'path', 'text', 'precomp'].includes(L.type)) continue;
+      if (!L.three || L.dof === false || !['image', 'video', 'rect', 'ellipse', 'path', 'text', 'precomp', 'tf'].includes(L.type)) continue;
       const base = L.props.blur, a = Math.max(L.in, this.T0), b = Math.min(L.out, this.T1), raw = [];
       const n = Math.max(1, Math.round((b - a) * BAKE_FPS));
       let any = false;
@@ -160,12 +160,13 @@ class Film {
     const ct = t => Math.round((t - T0) * FPS) / FPS;
     for (const L of this.L) {
       const o = { id: L.id, type: L.type, name: L.name, three: L.three, parent: L.parent, in: +Math.max(0, ct(L.in)).toFixed(5), out: +Math.min(T1 - T0, ct(L.out)).toFixed(5), mb: L.mb, props: {} };
-      for (const k of ['src', 'box', 'font', 'fsize', 'just', 'track', 'color', 'pts', 'closed', 'blend', 'clipT', 'feather', 'shape', 'leading']) if (L[k] !== undefined) o[k] = L[k];
+      if (L.tf) o.tf = Object.assign({}, L.tf, { start: +(L.tf.start - T0).toFixed(5) });
+      for (const k of ['src', 'box', 'font', 'fsize', 'just', 'track', 'color', 'pts', 'closed', 'blend', 'clipT', 'feather', 'shape', 'leading', 'circ']) if (L[k] !== undefined) o[k] = L[k];
       for (const p in L.props) {
         const P = L.props[p];
         if (P.rows) {
           const rows = []; let last = -1;
-          for (const r of P.rows) { const t = ct(r[0]); if (t <= last) { rows[rows.length - 1] = [t, r3(r[1]), r[2], r[3], !!r[4]]; continue; } rows.push([t, r3(r[1]), r[2], r[3], !!r[4]]); last = t; }
+          for (const r of P.rows) { const t = ct(r[0]); if (t <= last) { if (!P.baked && JSON.stringify(r3(r[1])) !== JSON.stringify(rows[rows.length - 1][1])) throw new Error(L.name + '.' + p + ': two keys on one frame (' + (t + T0).toFixed(3) + ')'); rows[rows.length - 1] = [t, r3(r[1]), r[2], r[3], !!r[4]]; continue; } rows.push([t, r3(r[1]), r[2], r[3], !!r[4]]); last = t; }
           o.props[p] = { k: rows };
         } else o.props[p] = { v: r3(P.v) };
       }

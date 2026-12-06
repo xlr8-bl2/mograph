@@ -9,6 +9,11 @@ const onep = require('../make_markpedia_one_platform.js');
 
 const lib = onep.lib.replace('var FPS = 30, CW = 1920, CH = 1080;', 'var FPS = 60, CW = 1920, CH = 1080;');
 if (lib === onep.lib) throw new Error('lib.jsx: FPS line not found');
+// TextFlow (the user's text engine) is bundled whole, minus its panel: it only defines TextFlow on $.global
+const TFSRC = fs.readFileSync(require('./tf').SRC_FILE, 'utf8');
+const PANEL = 'if (typeof Panel !== "undefined" && typeof Window !== "undefined") {';
+if (TFSRC.indexOf(PANEL) < 0) throw new Error('TextFlow.jsx: panel start line not found');
+const textflow = D.layers.some(L => L.type === 'tf') ? '\n    // ---------------------------------------------------------------- TextFlow ' + (TFSRC.match(/TextFlow (\d+\.\d+)/) || ['', ''])[1] + ' (kinetic text)\n' + TFSRC.replace(PANEL, 'if (false) {') + '\n' : '';
 const interp = fs.readFileSync(path.join(__dirname, 'interp.jsx'), 'utf8').replace('__FILM__', JSON.stringify(D));
 const nKeys = D.layers.reduce((n, L) => n + Object.values(L.props).reduce((m, P) => m + (P.k ? P.k.length : 0), 0), 0);
 const fmt = t => { const s = Math.floor(t), f = Math.round((t - s) * 60); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ':' + String(f).padStart(2, '0'); };
@@ -53,6 +58,6 @@ const head = `/*
 */
 (function () {
 `;
-const out = head + lib + onep.section + interp + run + '\n    runFilm();\n})();\n';
+const out = head + textflow + lib + onep.section + interp + run + '\n    runFilm();\n})();\n';
 fs.writeFileSync(OUT, out);
 console.log('written', OUT, out.length, 'bytes,', D.layers.length, 'layers,', nKeys, 'keys');

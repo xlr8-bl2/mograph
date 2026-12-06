@@ -4,6 +4,7 @@
 'use strict';
 const fs = require('fs'), path = require('path');
 const CORE_SRC = fs.readFileSync(path.join(__dirname, 'core.js'), 'utf8');
+const TF_SRC = fs.readFileSync(require('./tf').SRC_FILE, 'utf8');
 
 function page(data, assetUrl) {
   const JS = String.raw`
@@ -18,7 +19,7 @@ function mk(L) {
   if (L.type === 'image' || L.type === 'video' || L.type === 'precomp') {
     const a = D.assets[L.src];
     e = document.createElement('img'); e.width = a.w; e.height = a.h; e.style.width = a.w + 'px'; e.style.height = a.h + 'px';
-    if (L.type === 'image') e.src = A[L.src];
+    if (L.type === 'image' || a.still) e.src = A[L.src];
     if (L.shape && L.shape.r) e.style.borderRadius = L.shape.r + 'px';
   } else if (L.type === 'rect' || L.type === 'ellipse' || L.type === 'path' || L.type === 'text') {
     e = document.createElementNS(NS, 'svg'); e.setAttribute('width', 1); e.setAttribute('height', 1); e.style.overflow = 'visible';
@@ -37,6 +38,7 @@ function mk(L) {
     }
     e.appendChild(g); e._g = g;
   }
+  if (L.type === 'tf') e = mkTF(L);
   if (L.type === 'adjust') {   // an adjustment layer: blurs everything below it (full frame, edges repeated)
     const d = document.createElement('div'); d.style.position = 'absolute'; d.style.left = '0'; d.style.top = '0'; d.style.width = '1920px'; d.style.height = '1080px'; d.style.display = 'none'; d._adj = true; d._in = d;
     document.getElementById('F').appendChild(d); return d;
@@ -49,6 +51,62 @@ function mk(L) {
   e.style.display = 'block'; w.appendChild(e); w._in = e; w._g = e._g;
   if (L.blend) w.style.mixBlendMode = L.blend;
   document.getElementById('F').appendChild(w); return w;
+}
+// ---------------------------------------------------------------- TextFlow phrases: one SVG letter per character
+const TF = window.TextFlow, MC = document.createElement('canvas').getContext('2d');
+function hexRGB(h) { return [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16) / 255); }
+function mkTF(L) {
+  const a = D.assets[L.src], x = L.tf, S = x.S, mk = TF.parseMarkup(x.raw), size = x.size * S.size;
+  const U = S.unit === 1 ? Math.max(1, mk.letters) : S.unit === 2 ? Math.max(1, mk.words.length) : S.unit === 3 ? mk.lines : 1;
+  const P = TF.plan(S, mk), T = TF.timing(S, U, P);
+  const e = document.createElementNS(NS, 'svg'); e.setAttribute('width', a.w); e.setAttribute('height', a.h); e.style.overflow = 'visible';
+  const defs = document.createElementNS(NS, 'defs'); e.appendChild(defs);
+  const g = document.createElementNS(NS, 'g'); e.appendChild(g);
+  MC.font = (x.bold ? '700 ' : '400 ') + size + 'px "Liberation Sans", Arial';
+  const trk = (x.tracking || 0) / 1000 * size, lines = mk.text.split('\r'), lead = size * 1.2;
+  // letters in reading order (spaces and line breaks are not letters), each with its pen position
+  const glyphs = []; let li = 0;
+  lines.forEach((ln, r) => {
+    let w = 0; for (const ch of ln) w += MC.measureText(ch).width + trk; w -= trk;
+    let px = a.w / 2 - w / 2; const by = r * lead;
+    for (const ch of ln) { const cw = MC.measureText(ch).width; if (ch !== ' ' && ch !== '\t') glyphs.push({ ch, x: px + cw / 2, by, li: li++ }); px += cw + trk; }
+  });
+  // anchor: one line -> middle of the capital height; several -> middle of the block (as TextFlow's makeTextLayer)
+  const capH = 0.716 * size, base0 = lines.length === 1 ? a.h / 2 + capH / 2 : a.h / 2 - ((lines.length - 1) * lead + capH + 0.21 * size) / 2 + capH;
+  const C = x.colors, CA = hexRGB(C.a), CB = hexRGB(C.b), CD = hexRGB(C.dark);
+  // accent runs: gradient position of each letter inside its run of accent words
+  const flags = mk.words.map(w => S.accent === 'all' ? true : S.accent === 'none' ? false : w.acc), gpos = {};
+  for (let i = 0; i < mk.words.length;) {
+    if (!flags[i]) { i++; continue; } let j = i; while (j + 1 < mk.words.length && flags[j + 1]) j++;
+    const c0 = mk.words[i].c0, c1 = mk.words[j].c1;
+    for (let w = i; w <= j; w++) for (let k = 0; k <= mk.words[w].c1 - mk.words[w].c0; k++) gpos[mk.words[w].l0 + k] = (mk.words[w].c0 + k - c0 + 0.5) / (c1 - c0 + 1);
+    i = j + 1;
+  }
+  const items = glyphs.map((G, i) => {
+    const f = document.createElementNS(NS, 'filter'); f.id = 'tfb' + L.id + '_' + i; f.setAttribute('x', '-200%'); f.setAttribute('y', '-200%'); f.setAttribute('width', '500%'); f.setAttribute('height', '500%');
+    const fb = document.createElementNS(NS, 'feGaussianBlur'); f.appendChild(fb); defs.appendChild(f);
+    const tx = document.createElementNS(NS, 'text'); tx.textContent = G.ch; tx.setAttribute('text-anchor', 'middle');
+    tx.style.font = MC.font; tx.style.whiteSpace = 'pre'; g.appendChild(tx);
+    return { G, fb, tx, f, on: false };
+  });
+  e._g = g; e._tf = { S, mk, P, T, items, base0, CA, CB, CD, gpos, cx: a.w / 2, cy: a.h / 2 };
+  return e;
+}
+function drawTF(e, t) {
+  const Z = e._tf, st = TF.state(Z.S, Z.mk, Z.P, Z.T, t), la = st.layer, s = la.s / 100;
+  e._g.setAttribute('transform', 'translate(' + Z.cx + ' ' + Z.cy + ') scale(' + s + ') translate(' + (-Z.cx) + ' ' + (-Z.cy) + ')');
+  st.units.forEach((u, i) => {
+    const it = Z.items[i]; if (!it) return; const G = it.G;
+    const acc = u.acc, gp = Z.gpos[u.li], base = acc ? (Z.S.gradient ? Z.CA.map((v, d) => v + (Z.CB[d] - v) * (gp || 0)) : Z.CA) : Z.CA;
+    const col = base.map((v, d) => v + (Z.CD[d] - v) * u.mix);
+    it.tx.setAttribute('fill', 'rgb(' + col.map(v => Math.round(v * 255)).join(',') + ')');
+    it.tx.setAttribute('opacity', Math.max(0, Math.min(1, u.op)).toFixed(3));
+    const y = Z.base0 + G.by;
+    it.tx.setAttribute('transform', 'translate(' + (G.x + u.dx) + ' ' + (y + u.dy) + ') scale(' + u.sc + ')');
+    const bx = u.bx * 0.5, by = u.by * 0.5;
+    if (bx > 0.05 || by > 0.05) { it.fb.setAttribute('stdDeviation', bx.toFixed(2) + ' ' + by.toFixed(2)); if (!it.on) { it.tx.setAttribute('filter', 'url(#' + it.f.id + ')'); it.on = true; } }
+    else if (it.on) { it.tx.removeAttribute('filter'); it.on = false; }
+  });
 }
 D.layers.forEach(L => { els[L.id] = mk(L); });
 const pending = [];
@@ -78,11 +136,12 @@ function render(t) {
     }
     e.style.display = 'block'; e.style.opacity = o; e.style.transform = tr(M);
     const b = V(L, 'blur', t); e._in.style.filter = b > 0.05 ? 'blur(' + (b * 0.5).toFixed(2) + 'px)' : 'none';
-    if (L.type === 'video' || L.type === 'precomp') {
+    if ((L.type === 'video' || L.type === 'precomp') && !D.assets[L.src].still) {
       const trv = V(L, 'tr', t), ct = trv !== undefined ? trv : (t - L.in) + (L.clipT || 0), f = Math.max(0, Math.round(ct * 30));
       const s = A[L.src].replace('%05d', String(Math.min(f, A[L.src + '#n'] - 1) + 1).padStart(5, '0'));
       if (e._s !== s) { e._s = s; e._in.src = s; pending.push(e._in.decode().catch(() => 0)); }
     }
+    if (L.type === 'tf') { drawTF(e._in, t - L.tf.start); list.push([L.three ? 1 : 0, depth, idx, e]); return; }
     const g = e._g;
     if (g) {
       if (L.type === 'rect') { const s = V(L, 'size', t), r = V(L, 'round', t) || 0; g.setAttribute('x', -s[0] / 2); g.setAttribute('y', -s[1] / 2); g.setAttribute('width', s[0]); g.setAttribute('height', s[1]); g.setAttribute('rx', Math.min(r, s[0] / 2, s[1] / 2)); }
@@ -96,6 +155,7 @@ function render(t) {
     }
     const m = V(L, 'mask', t);    // [left, top, right, bottom] in layer px
     const aa = D.assets[L.src], rr = L.shape && L.shape.r && aa ? ' round ' + L.shape.r + 'px' : '';
+    if (m && L.circ) e._in.style.clipPath = 'circle(' + Math.max(0, m[2]).toFixed(2) + 'px at ' + m[0].toFixed(2) + 'px ' + m[1].toFixed(2) + 'px)'; else
     e._in.style.clipPath = m ? (aa ? 'inset(' + m[1] + 'px ' + (aa.w - m[2]) + 'px ' + (aa.h - m[3]) + 'px ' + m[0] + 'px' + rr + ')' : 'polygon(' + [[m[0], m[1]], [m[2], m[1]], [m[2], m[3]], [m[0], m[3]]].map(q => q[0] + 'px ' + q[1] + 'px').join(',') + ')') : (L.shape && L.shape.r && (L.type === 'image' || L.type === 'video') ? '' : 'none');
     list.push([L.three ? 1 : 0, depth, idx, e]);
   });
@@ -107,7 +167,7 @@ function render(t) {
 }
 window.render = render;
 `;
-  return '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}#F{position:relative;width:1920px;height:1080px;overflow:hidden;background:#fff}</style></head><body><div id="F"></div><script>' + CORE_SRC + '</script><script>' + JS.replace('__DATA__', JSON.stringify(data)).replace('__ASSETS__', JSON.stringify(assetUrl)) + '</script></body></html>';
+  return '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}#F{position:relative;width:1920px;height:1080px;overflow:hidden;background:#fff}</style></head><body><div id="F"></div><script>' + CORE_SRC + '</script><script>var $ = { global: window };' + TF_SRC + '</script><script>' + JS.replace('__DATA__', JSON.stringify(data)).replace('__ASSETS__', JSON.stringify(assetUrl)) + '</script></body></html>';
 }
 
 async function renderFrames(data, assetUrl, outDir, opts) {

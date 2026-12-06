@@ -11,6 +11,8 @@ const F = sc.build(), D = F.toData();
 const MK = path.join(__dirname, '..', '..', 'animations', 'Markpedia');
 const A = {};
 for (const [k, a] of Object.entries(D.assets)) {
+  if (a.type === 'tf') continue;
+  if (a.still) { A[k] = 'file://' + path.join(MK, a.still); continue; }
   if (a.type === 'image') A[k] = 'file://' + path.join(MK, a.file);
   else {
     const dir = path.join(SEQ, k); const n = fs.readdirSync(dir).filter(f => f.endsWith('.jpg')).length;
