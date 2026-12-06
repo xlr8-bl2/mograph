@@ -147,11 +147,19 @@ function build() {
   // (sx, sy), d px in front of the lens (default: just in front of the focus plane). It stays put in the world.
   // follow (0..1): how much of the camera's own move the frame takes along while the text is up (0 = it stays put in
   // the world, 1 = locked to the screen); in between, it rides along and the world still slides past behind it
-  function hud(name, t, sx, sy, d, t0, t1, follow) {
+  function hud(name, t, sx, sy, d, t0, t1, follow, stick) {
     d = d || distF(t) - 80;
     const at = u => C.app(rigM(u), [(sx - 960) * d / ZOOM, (sy - 540) * d / ZOOM, d - distF(u)]);
-    const p = at(t);
-    const n = add({ type: 'null', name: name + ' (faces camera)', pos: [p[0], p[1], p[2]], ry: yawF(t) }).span(t0, t1);
+    let p = at(t), par;
+    if (stick) {        // pinned to a scene layer: same place at time t, then it rides with that layer
+      const CORE = require('./core'), ev = {};
+      for (let L = stick; L; L = L.parent ? F.L.find(q => q.id === L.parent) : null) {
+        const props = {}; for (const k in L.props) { const P = L.props[k]; props[k] = (P.k || P.baked) ? { k: F.rowsOf(P, L.name + '.' + k) } : { v: P.v }; }
+        ev[L.id] = { id: L.id, parent: L.parent, three: L.three, props };
+      }
+      p = C.app(C.inv(CORE.makeWorld(ev)(ev[stick.id], t)), p); par = stick.id;
+    }
+    const n = add({ type: 'null', name: name + ' (faces camera)', pos: [p[0], p[1], p[2]], ry: yawF(t), parent: par }).span(t0, t1);
     if (follow) {
       const k = follow, mix = (a, b) => a.map((v, i) => v + (b[i] - v) * k);
       n.bake('pos', u => mix(p, at(u)), t0, t1, 0.05);
@@ -171,7 +179,7 @@ function build() {
     for (const s of shown) if (start < s[1] - 0.02 && s[0] < start + ph.life - 0.02) throw new Error('two texts at once: ' + name + ' / ' + s[2]);
     shown.push([start, start + ph.life, name]);
     const key = 'tf_' + (++nTF); F.asset(key, { type: 'tf', w, h });
-    const parent = o.parent || hud(name, o.at[0], o.at[1], o.at[2], o.at[3], start - 0.1, start + ph.life + 0.1, o.at[4]);
+    const parent = o.parent || hud(name, o.at[0], o.at[1], o.at[2], o.at[3], start - 0.1, start + ph.life + 0.1, o.at[4], o.stick);
     return add({ type: 'tf', src: key, name, parent, pos: o.pos || [0, 0, 0], dof: false, mb: true,
       tf: { raw, S: ph.S, start, size, bold, tracking: o.tracking === undefined ? -10 : o.tracking, colors: o.colors || TXT } }).span(start, start + ph.life);
   }
@@ -221,7 +229,7 @@ function build() {
   rowTxt.key('tr', T0, ONEP_LAST, 'hold').key('tr', 55.6, ONEP_LAST, 'hold');
 
   // 52.75 "Spend less time managing ..."
-  text('Less time managing', 'Less time {managing}.', soft, 53.0, 55.1, { size: 104, at: [54.2, 960, 365], over: { stagger: 0.27 } });
+  text('Less time managing', 'Less time {managing}.', soft, 53.0, 55.1, { size: 104, stick: hr, at: [54.2, 960, 365], over: { stagger: 0.27 } });
 
   // ================================================================ 55.1 "... and more time growing your business"
   // the row folds into the tallest bar: it narrows, stands up, turns red; six more bars rise beside it
@@ -413,7 +421,7 @@ function build() {
   const rk = 440 / REGW, rm = (w, h) => [220 - w / 2 * rk, 448 - h / 2 * rk, 220 + w / 2 * rk, 448 + h / 2 * rk];
   reg.key('mask', 73.6, rm(150, 150)).key('mask', 74.08, rm(REGW, REGH), 'H');
   reg.key('op', 73.6, 0).key('op', 73.85, 100, 'S');
-  text('Registration is free', 'Registration // is {free}.', soft, 73.45, 74.92, { size: 92, at: [74.3, 600, 540], over: { stagger: 0.42 } });
+  text('Registration is free', 'Registration // is {free}.', soft, 73.85, 74.92, { size: 92, stick: M, at: [74.3, 600, 540], over: { stagger: 0.42 } });
 
   // ================================================================ 74.95 "Visit www.markpedia.com": the form bounces open into the browser
   const BRW = 1180, BRH = 736, TOP = 64;
