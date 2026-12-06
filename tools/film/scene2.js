@@ -528,6 +528,10 @@ function build() {
     L.key('pos', 53.0, p, 'lin').key('pos', T1, p.map((v, i) => v + dv[i]), 'lin');
   }
 
+  // ---------------------------------------------------------------- the end: a soft fade to black over the last second
+  const fadeOut = add({ type: 'rect', name: 'Fade out', three: false, pos: [960, 540], size: [1920, 1080], fill: [0, 0, 0], op: 0, mb: false }).span(85.0, T1);
+  fadeOut.key('op', 85.15, 0).key('op', T1, 100, [60, 20]);
+
   // ---------------------------------------------------------------- markers (voiceover)
   [[52.88, 'less time managing trade complexities'], [55.42, 'more time growing your business'], [57.86, 'manufacturer, wholesaler or trading company'],
    [61.78, 'your channel to the African market'], [64.34, 'you focus on providing quality products'], [66.96, 'we help you connect with new markets'],
