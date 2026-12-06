@@ -299,7 +299,7 @@ function build() {
     { text: 'More time growing.', size: 84, bold: true, y: 0, cues: [55.42, 55.60, 55.98], colors: [null, null, REDH] }], { just: 'C', out: 57.35 });
 
   // ================================================================ 57.86 "Whether you are a manufacturer, wholesaler or trading company"
-  const PAN = [['s2_manu', 'Manufacturer', 58.5], ['s2_whole', 'Wholesaler', 59.56], ['s2_trade', 'Trading company', 60.42]];
+  const PAN = [['s2_manu', 'Manufacturer', 58.45], ['s2_whole', 'Wholesaler', 59.38], ['s2_trade', 'Trading company', 60.24]];
   const PS = 74, PW = 660 * PS / 100, PH = 880 * PS / 100;
   const panels = PAN.map(([src, label, t], i) => {
     const P = [PX[i], PY, PZ], A = F.assets[src];
