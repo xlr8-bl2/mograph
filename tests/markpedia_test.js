@@ -8,8 +8,8 @@
 const vm = require('vm'), fs = require('fs'), path = require('path');
 const acorn = require(fs.existsSync('/tmp/acornt/node_modules/acorn') ? '/tmp/acornt/node_modules/acorn' : 'acorn');
 const ROOT = path.join(__dirname, '..');
-const WIX = !!process.env.WIX;
-const FILE = path.join(ROOT, 'animations', WIX ? 'Markpedia_Wix_TestSection.jsx' : 'Markpedia_Parts2-6.jsx');
+const WIX = !!process.env.WIX, ONEP = !!process.env.ONEP;
+const FILE = path.join(ROOT, 'animations', ONEP ? 'Markpedia_OnePlatform.jsx' : WIX ? 'Markpedia_Wix_TestSection.jsx' : 'Markpedia_Parts2-6.jsx');
 
 const EFFECTS = {
   'ADBE Gaussian Blur 2': ['Blurriness', 'Blur Dimensions', 'Repeat Edge Pixels'],
@@ -21,6 +21,7 @@ const EFFECTS = {
   'ADBE Fractal Noise': ['Fractal Type', 'Noise Type', 'Invert', 'Contrast', 'Brightness', 'Overflow', 'Transform', 'Rotation', 'Uniform Scaling', 'Scale', 'Scale Width', 'Scale Height', 'Offset Turbulence', 'Perspective Offset', 'Complexity', 'Sub Settings', 'Sub Influence (%)', 'Sub Scaling', 'Sub Rotation', 'Sub Offset', 'Center Subscale', 'Evolution', 'Evolution Options', 'Cycle Evolution', 'Cycle (in Revolutions)', 'Random Seed', 'Opacity', 'Blending Mode'],
   'ADBE Tritone': ['Highlights', 'Midtones', 'Shadows', 'Blend With Original'],
   'ADBE Roughen Edges': ['Edge Type', 'Edge Color', 'Border', 'Edge Sharpness', 'Fractal Influence', 'Scale', 'Stretch Width or Height', 'Offset (Turbulence)', 'Complexity', 'Evolution'],
+  'ADBE Slider Control': ['Slider'],
   'CC Ball Action': ['Scatter', 'Rotation Axis', 'Rotation', 'Twist Angle', 'Grid Spacing', 'Ball Size', 'Instability State']
 };
 const STRUCT = {
@@ -29,7 +30,8 @@ const STRUCT = {
   'ADBE Vector Shape - Ellipse': ['ADBE Vector Ellipse Size', 'ADBE Vector Ellipse Position'],
   'ADBE Vector Shape - Group': ['ADBE Vector Shape'],
   'ADBE Vector Graphic - Fill': ['ADBE Vector Fill Color', 'ADBE Vector Fill Opacity', 'ADBE Vector Fill Rule'],
-  'ADBE Vector Graphic - Stroke': ['ADBE Vector Stroke Color', 'ADBE Vector Stroke Width', 'ADBE Vector Stroke Opacity', 'ADBE Vector Stroke Line Cap', 'ADBE Vector Stroke Line Join'],
+  'ADBE Vector Graphic - Stroke': ['ADBE Vector Stroke Color', 'ADBE Vector Stroke Width', 'ADBE Vector Stroke Opacity', 'ADBE Vector Stroke Line Cap', 'ADBE Vector Stroke Line Join', 'ADBE Vector Stroke Dashes'],
+  'ADBE Vector Stroke Dashes': [],
   'ADBE Vector Filter - Trim': ['ADBE Vector Trim Start', 'ADBE Vector Trim End', 'ADBE Vector Trim Offset'],
   'ADBE Vector Transform Group': ['ADBE Vector Anchor', 'ADBE Vector Position', 'ADBE Vector Scale', 'ADBE Vector Rotation', 'ADBE Vector Group Opacity'],
   'ADBE Mask Atom': ['ADBE Mask Shape', 'ADBE Mask Feather', 'ADBE Mask Opacity', 'ADBE Mask Offset']
@@ -38,7 +40,8 @@ const ADDABLE = {
   'ADBE Root Vectors Group': ['ADBE Vector Group'],
   'ADBE Vectors Group': ['ADBE Vector Shape - Rect', 'ADBE Vector Shape - Ellipse', 'ADBE Vector Shape - Group', 'ADBE Vector Graphic - Fill', 'ADBE Vector Graphic - Stroke', 'ADBE Vector Filter - Trim', 'ADBE Vector Group'],
   'ADBE Effect Parade': Object.keys(EFFECTS),
-  'ADBE Mask Parade': ['ADBE Mask Atom']
+  'ADBE Mask Parade': ['ADBE Mask Atom'],
+  'ADBE Vector Stroke Dashes': ['ADBE Vector Stroke Dash 1', 'ADBE Vector Stroke Gap 1', 'ADBE Vector Stroke Offset']
 };
 const STRICT = new Set([...Object.keys(STRUCT), ...Object.keys(ADDABLE), 'effect']);
 const DEFAULTS = { 'ADBE Position': [960, 540], 'ADBE Scale': [100, 100], 'ADBE Anchor Point': [0, 0], 'ADBE Opacity': 100, 'ADBE Rotate Z': 0,
@@ -77,7 +80,8 @@ function H(p, stamp) {
       let f = typeof k === 'number' ? p.kids[k - 1] : p.kids.find(x => x.name === k || x.matchName === k);
       if (!f) {
         if (typeof k === 'number' || STRICT.has(p.kind)) return null;
-        if (p.kind === 'root' && !['ADBE Transform Group', 'ADBE Effect Parade', 'ADBE Mask Parade', 'ADBE Marker', 'ADBE Text Properties', 'ADBE Root Vectors Group'].includes(k)) return null;
+        if (p.kind === 'root' && !['ADBE Transform Group', 'ADBE Effect Parade', 'ADBE Mask Parade', 'ADBE Marker', 'ADBE Text Properties', 'ADBE Root Vectors Group', 'ADBE Camera Options Group'].includes(k)) return null;
+        if (p.kind === 'root' && k === 'ADBE Camera Options Group' && L.kind !== 'camera') return null;
         if (p.kind === 'root' && k === 'ADBE Root Vectors Group' && L.kind !== 'shape') return null;
         if (p.kind === 'root' && k === 'ADBE Text Properties' && L.kind !== 'text') return null;
         if (!/^ADBE /.test(k)) lenient.add(p.matchName + ' > ' + k);
@@ -168,6 +172,7 @@ class CompItem extends Item {
       addSolid: (col, n, w, h, pa, d) => { checkVal([].concat(col, [w, h, pa, d]), 'addSolid'); if (col.length !== 3 || col.some(x => x < 0 || x > 1)) throw new Error('solid colour ' + col); const L = new Layer(c, 'solid'); L.name = n; return top(L); },
       addNull: (d) => { const L = new Layer(c, 'null'); L.name = 'Null'; return top(L); },
       addShape: () => top(new Layer(c, 'shape')),
+      addCamera: (n, pt) => { checkVal(pt, 'addCamera'); const L = new Layer(c, 'camera'); L.name = n; return top(L); },
       addText: (s) => { if (typeof s !== 'string') throw new Error('addText needs a string'); const L = new Layer(c, 'text'); L.name = s; const tp = new Prop('ADBE Text Properties', 'ADBE Text Properties', L, L.root); L.root.kids.push(tp); const td = new Prop('ADBE Text Document', 'ADBE Text Document', L, tp); td._v = new TextDocument(s); tp.kids.push(td); return top(L); }
     };
   }
@@ -216,7 +221,18 @@ const ms = Date.now() - t0;
 // ------------------------------------------------------------------ checks
 const msg = alerts.join('\n');
 console.log(msg.split('\n').slice(0, 40).join('\n'));
-if (WIX) {
+if (ONEP) {
+  ok(!/went wrong/.test(msg), 'no error alert');
+  const notes = (msg.split('Notes:\n')[1] || '').split('\n').filter(Boolean);
+  ok(notes.every(n => /fonts is installed/.test(n)), 'only font notes: ' + notes.filter(n => !/fonts is installed/.test(n)).join(' | '));
+  const main = allComps.find(c => /One platform/.test(c.name));
+  ok(main && Math.abs(main.duration - 6.3) < 1e-9 && main.frameRate === 30, 'main comp is 6.3 s at 30 fps');
+  ok(items.filter(i => i.typeName === 'Footage').length === 20, '20 footage items (base, 14 cards, 5 badge arts): ' + items.filter(i => i.typeName === 'Footage').length);
+  ['CAM', 'CTRL', 'DASH plane', 'Camera (perspective 2600)', 'Dashboard base (empty wells)', 'kpi2', 'alert1', 'bar 7', 'Hero row (morph)', 'Hero row: content (fades in)',
+   'b1 wechatpay (morph)', 'b5 parcel (morph)', 'Sidebar glow: payment', 'Cursor (anchor at the tip)', 'Orbit guide', 'Halo ring', 'Payout line'].forEach(n => ok(main.arr.some(l => l.name === n), 'layer ' + n));
+  const L3 = main.arr.filter(l => l.threeDLayer).length; ok(L3 >= 40, '3D layers: ' + L3);
+  const kp = main.arr.find(l => l.name === 'kpi2'); ok(kp && kp._parent && kp._parent.name === 'DASH plane', 'cards ride the DASH plane');
+} else if (WIX) {
   ok(!/went wrong/.test(msg), 'no error alert');
   const notes = (msg.split('Notes:\n')[1] || '').split('\n').filter(Boolean);
   ok(notes.every(n => /fonts is installed/.test(n)), 'only font notes: ' + notes.filter(n => !/fonts is installed/.test(n)).join(' | '));
