@@ -333,7 +333,14 @@ function build() {
 
   // ================================================================ 34.08 "build long-term business relationships"
   const meet = img('ph_meeting', 'Buyer meeting (photo)', MEET, 66, { shape: { r: 30 } }).span(33.9, 38.0);
-  blurIn(meet, 34.08, 66, { d: 0.7, k: 0.94, b: 30 });
+  {                                            // opens: the frame grows from a tile while the photo slides in and settles its zoom
+    const A = F.assets.ph_meeting, w = A.w, h = A.h, t = 34.0;
+    meet.key('mask', t, [w * 0.38, h * 0.3, w * 0.62, h * 0.7], 'hold').key('mask', t + 0.75, [0, 0, w, h], 'O');
+    meet.key('pos', t, [MEET[0] + 320, MEET[1] + 40, MEET[2]], 'hold').key('pos', t + 0.8, MEET, 'O');
+    meet.key('scale', t, S3(80), 'hold').key('scale', t + 0.9, S3(66), 'O');
+    meet.key('op', t, 0, 'hold').key('op', t + 0.1, 100, 'lin');
+    meet.key('blur', t, 16, 'hold').key('blur', t + 0.45, 0, 'O');
+  }
   const q = img('bub_q', 'Buyer asks', [MEET[0] - 330, MEET[1] - 300, MEET[2] - 160], 70).span(34.2, 38.0);
   blurIn(q, 34.3, 70, { d: 0.5 });
   const a = img('bub_a', 'Supplier answers', [MEET[0] + 360, MEET[1] + 150, MEET[2] - 210], 70).span(34.8, 38.0);

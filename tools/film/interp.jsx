@@ -114,7 +114,7 @@
                 mk = lay.property("ADBE Mask Parade").addProperty("ADBE Mask Atom"); mk = lay.property("ADBE Mask Parade").property(lay.property("ADBE Mask Parade").numProperties);
                 if (lay.property("ADBE Mask Parade").numProperties > 1) mk.maskMode = MaskMode.INTERSECT;
                 if (D0.feather) mk.property("ADBE Mask Feather").setValue([D0.feather, D0.feather]);
-                if (P.mask.k) { for (j = 0; j < P.mask.k.length; j++) { p = P.mask.k[j][1]; P.mask.k[j] = [P.mask.k[j][0], rrShape((p[0] + p[2]) / 2, (p[1] + p[3]) / 2, Math.max(0.5, p[2] - p[0]), Math.max(0.5, p[3] - p[1]), 0), P.mask.k[j][2], P.mask.k[j][3], P.mask.k[j][4]]; } K(mk.property("ADBE Mask Shape"), P.mask.k); }
+                if (P.mask.k) { for (j = 0; j < P.mask.k.length; j++) { p = P.mask.k[j][1]; P.mask.k[j] = [P.mask.k[j][0], rrShape((p[0] + p[2]) / 2, (p[1] + p[3]) / 2, Math.max(0.5, p[2] - p[0]), Math.max(0.5, p[3] - p[1]), D0.shape && D0.shape.r ? Math.min(D0.shape.r, (p[2] - p[0]) / 2, (p[3] - p[1]) / 2) : 0), P.mask.k[j][2], P.mask.k[j][3], P.mask.k[j][4]]; } K(mk.property("ADBE Mask Shape"), P.mask.k); }
                 else { p = P.mask.v; mk.property("ADBE Mask Shape").setValue(rrShape((p[0] + p[2]) / 2, (p[1] + p[3]) / 2, p[2] - p[0], p[3] - p[1], 0)); }
             }
             // Gaussian blur (edges not repeated, so a blurring layer spreads past its bounds instead of clipping)

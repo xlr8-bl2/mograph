@@ -95,7 +95,8 @@ function render(t) {
       } else { const s = V(L, 'text', t); if (g.textContent !== s) g.textContent = s; const f = V(L, 'fill', t); if (f) g.setAttribute('fill', hex(f)); }
     }
     const m = V(L, 'mask', t);    // [left, top, right, bottom] in layer px
-    e._in.style.clipPath = m ? 'polygon(' + [[m[0], m[1]], [m[2], m[1]], [m[2], m[3]], [m[0], m[3]]].map(q => q[0] + 'px ' + q[1] + 'px').join(',') + ')' : (L.shape && L.shape.r && (L.type === 'image' || L.type === 'video') ? '' : 'none');
+    const aa = D.assets[L.src], rr = L.shape && L.shape.r && aa ? ' round ' + L.shape.r + 'px' : '';
+    e._in.style.clipPath = m ? (aa ? 'inset(' + m[1] + 'px ' + (aa.w - m[2]) + 'px ' + (aa.h - m[3]) + 'px ' + m[0] + 'px' + rr + ')' : 'polygon(' + [[m[0], m[1]], [m[2], m[1]], [m[2], m[3]], [m[0], m[3]]].map(q => q[0] + 'px ' + q[1] + 'px').join(',') + ')') : (L.shape && L.shape.r && (L.type === 'image' || L.type === 'video') ? '' : 'none');
     list.push([L.three ? 1 : 0, depth, idx, e]);
   });
   // stacking: 2D layers keep their order; each run of 3D layers is sorted far-to-near (ties: layer order)
