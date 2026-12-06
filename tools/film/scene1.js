@@ -80,30 +80,31 @@ function build() {
   // ---------------------------------------------------------------- the camera: one path through the world
   const MAP = [5600, 1150, 7700];                       // Africa map centre (lying flat on the floor)
   const MAPT = [5420, 1150, 7700];                      // where the camera looks on the map
-  const ONEP = [7600, 560, 9200];                       // the one-platform plane (ends exactly full frame)
+  const ONEP = [5480, 560, 9300];                       // the one-platform plane, standing just beyond the map's far edge: the camera tilts up onto it
   const HERO = [1469, 363, 4300], STORE = [1469, 363, 6200], CAR = [1469, 400, 5650], MEET = [3150, 430, 5950];
-  // One deliberate camera move per beat, each with the house ease (75/90) unless named: P push, W whip, S soft.
+  // One deliberate camera move per beat. F (88/93): leaves and lands very softly, covers the ground fast in between, so
+  // the camera feels quicker and smoother in the same time; FP the symmetric version for pushes; S a slow soft push.
   // Each move starts where the last one lands; a slow linear drift on its own null keeps the camera alive between.
   const WP = [ // t, target, yaw, pitch, dist, ease arriving here
     [T0, [960, 540, 0], 0, 0, 2666.7],
-    [23.9, [760, 590, 0], 14, -4, 3650, 'H'],                          // pull back, turn onto the suppliers
-    [25.75, [2650, 585, 0], -15, -3, 3150, 'H'],                       // follow the line across to the buyers
-    [29.2, [1700, 520, 4950], -1.5, -0.5, 4000, 'P'],                  // fly through the buyers into the page
-    [29.95, HERO, 0, 0, 2300, 'H'],                                    // centred on the banner as it becomes the handshake
+    [23.9, [760, 590, 0], 14, -4, 3650, 'F'],                          // pull back, turn onto the suppliers
+    [25.75, [2650, 585, 0], -15, -3, 3150, 'F'],                       // follow the line across to the buyers
+    [29.2, [1700, 520, 4950], -1.5, -0.5, 4000, 'FP'],                  // fly through the buyers into the page
+    [29.95, HERO, 0, 0, 2300, 'F'],                                    // centred on the banner as it becomes the handshake
     [30.8, HERO, 0, 0, 2200, 'S'],                                     // a slow push while it plays, full frame
-    [31.8, STORE, 0, 0, 2666.7, 'P'],                                  // dive through to the storefront
+    [31.8, STORE, 0, 0, 2666.7, 'FP'],                                  // dive through to the storefront
     [32.5, STORE, 0, 0, 2560, 'S'],                                    // centred while it builds, a slow push
-    [33.45, [1640, 380, 5800], 5, -3, 3050, 'H'],                      // the carousel
-    [35.05, [3000, 430, 5950], -14, -2, 2650, 'H'],                    // round to the meeting
+    [33.45, [1640, 380, 5800], 5, -3, 3050, 'F'],                      // the carousel
+    [35.05, [3000, 430, 5950], -14, -2, 2650, 'F'],                    // round to the meeting
     [36.4, [3230, 430, 5950], -19, -2, 2500, 'S'],                     // settle in on the bubbles
-    [37.85, [4250, 480, 6100], -7, -2, 2450, 'H'],                     // overseas offices, centred as it stands
-    [39.3, [5350, 490, 6100], -1, -2, 2450, 'P'],                      // sales teams, centred as it stands
-    [40.45, [6450, 500, 6100], 5, -2, 2450, 'P'],                      // distribution networks
-    [42.25, MAPT, 2, -48, 2650, 'H'],                                  // tilt down onto Africa
+    [37.85, [4250, 480, 6100], -7, -2, 2450, 'F'],                     // overseas offices, centred as it stands
+    [39.3, [5350, 490, 6100], -1, -2, 2450, 'FP'],                      // sales teams, centred as it stands
+    [40.45, [6450, 500, 6100], 5, -2, 2450, 'FP'],                      // distribution networks
+    [42.25, MAPT, 2, -48, 2650, 'F'],                                  // tilt down onto Africa
     [44.95, [MAPT[0] + 120, MAPT[1], MAPT[2] + 60], 17, -41, 2350, 'S'],// slow orbit over the map
-    [ONEP0, ONEP, 0, 0, 2666.7, 'W'],                                  // whip, land full frame on one platform
+    [ONEP0, ONEP, 0, 0, 2666.7, 'F'],                                  // tilt up off the map onto one platform, land full frame
   ];
-  const EZN = { H: [75, 90], P: [74, 74], W: [62, 29], S: [50, 50], G: [22, 72] };
+  const EZN = { H: [75, 90], P: [74, 74], W: [62, 29], S: [50, 50], G: [22, 72], F: [88, 93], FP: [86, 86] };
   const chan = get => t => {                     // the same curve After Effects draws between these keys
     if (t <= WP[0][0]) return get(WP[0]); const n = WP.length; if (t >= WP[n - 1][0]) return get(WP[n - 1]);
     let i = 0; while (WP[i + 1][0] < t) i++;
@@ -451,12 +452,12 @@ function build() {
     }
   });
   // the three lines over the map hang on this billboard (it faces the camera)
-  const cbb = billboard('New customers, sales, lower costs', [MAPT[0] + 150, MAPT[1] - 60, MAPT[2] - 600], 41.3, 46.2);
+  const cbb = billboard('New customers, sales, lower costs', [MAPT[0] - 20, MAPT[1] - 60, MAPT[2] - 600], 41.3, 46.2);
 
   // ================================================================ 45.3 whip into the one-platform beat (its own comp, plays from 46.07)
   const onep = add({ type: 'precomp', src: 'onep', name: 'One platform (precomp)', pos: ONEP, dof: false }).span(45.3, T1);
-  onep.key('tr', 45.3, 0, 'hold').key('tr', ONEP0, 0, 'lin').key('tr', T1, T1 - ONEP0, 'lin');
-  onep.key('op', 45.3, 0, 'hold').key('op', 45.93, 0, 'lin').key('op', 46.2, 100, 'S');       // fades in once it fills the frame, inside the blur peak: no card edge
+  onep.key('tr', 45.3, 0.45, 'hold').key('tr', 45.5, 0.45, 'lin').key('tr', 47.6, 47.6 - ONEP0, 'lin').key('tr', T1, T1 - ONEP0, 'lin');   // starts 0.6 s in (no empty frame), in step with the voice from 47.6
+  onep.key('op', 45.3, 0, 'hold').key('op', 45.5, 0, 'lin').key('op', 45.82, 100, 'S');       // fades in once it fills the frame, inside the blur peak: no card edge
   onep.key('blur', 45.3, 40, 'hold').key('blur', ONEP0, 0, 'O');
 
 
@@ -566,7 +567,7 @@ function build() {
     L.key('blur', t0, 0, 'hold').key('blur', tp, peak, 'I').key('blur', t1, 0, 'O');
   };
   whoosh('costs to map', 40.95, 41.32, 41.8, 55);     // the panels fall and the camera tilts down onto Africa inside it
-  whoosh('map to one platform', 45.2, 45.86, 46.5, 70);
+  whoosh('map to one platform', 45.1, 45.62, 46.3, 60);
 
   // ---------------------------------------------------------------- markers (voiceover)
   [[21.92, 'connects verified Chinese suppliers'], [23.94, 'directly with serious African business buyers'], [26.74, 'through an integrated marketplace'],

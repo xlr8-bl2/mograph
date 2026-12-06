@@ -18,6 +18,8 @@ const EZ = {                        // [out influence on the leaving key, in inf
   O: [12, 88],                      // out: leaves fast, settles long (pops, arrivals)
   I: [85, 12],                      // in: accelerates into the next thing (exits, fly-throughs)
   X: [40, 40],
+  F: [88, 93],                      // fast & smooth: very soft ends, quick middle (camera)
+  FP: [86, 86],
   G: [22, 72]                       // glide: gets going quickly, lands long (a camera track past several things)
 };
 const PROPS3 = ['pos', 'anchor', 'scale'];
