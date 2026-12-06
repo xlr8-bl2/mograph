@@ -73,6 +73,7 @@ function build() {
   const SP = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'animations', 'Markpedia', 'film', 'store_pieces.json'), 'utf8'));
   F.asset('ui_store_base', { file: 'film/ui_store_base.jpg', w: 1920, h: 1080, type: 'image' });
   for (const [k, b] of Object.entries(SP)) F.asset('ui_store_' + k, { file: 'film/ui_store_' + k + '.png', w: b[2] - b[0], h: b[3] - b[1], type: 'image' });
+  F.asset('badge_verified', { file: 'film/badge_verified.png', w: 200, h: 200, type: 'image' });
   F.asset('bg_dots', { file: 'film/bg_dots.png', w: 2400, h: 2400, type: 'image' });
   for (const k of ['bg_orb', 'bg_orb_blue', 'bg_orb_pink']) F.asset(k, { file: 'film/' + k + '.png', w: 400, h: 400, type: 'image' });
 
@@ -198,6 +199,23 @@ function build() {
   badge.key('scale', 26.9, S3(78)).key('scale', 28.75, S3(23), 'C');
   badge.key('op', 28.55, 100).key('op', 28.85, 0, 'S');
 
+  // emphasis rings on a photo circle, in a clean version of the photo's own main colour: a thin ring draws itself
+  // around the photo and one pulse ring opens outward and fades as it lands. Children of the photo (they travel with it).
+  const RINGC = { c_supplier: [0.88, 0.488, 0.334], c_factory: [0.88, 0.502, 0.334], c_qc: [0.88, 0.753, 0.334], c_shenzhen: [0.334, 0.583, 0.88],
+    c_buyer: [0.88, 0.498, 0.334], c_woman: [0.88, 0.502, 0.334], c_shoppers: [0.88, 0.26, 0.407], c_lagos: [0.334, 0.725, 0.88] };
+  function accent(L, src, px, t, t1) {
+    const k = 800 / px, col = RINGC[src], R0 = 400 + 30 * k;                 // layer px of the photo (800 across)
+    const circ = []; for (let a = 0; a <= 64; a++) { const u = a / 64 * 2 * Math.PI - Math.PI / 2; circ.push([400 + R0 * Math.cos(u), 400 + R0 * Math.sin(u)]); }
+    const ring = add({ type: 'path', name: src + ' accent ring', parent: L, pts: circ, closed: false, stroke: col, sw: 4 * k, trim: 0, pos: [0, 0, 2] }).span(t, t1);
+    ring.key('trim', t + 0.3, 0, 'hold').key('trim', t + 1.1, 100, 'H');
+    ring.key('rz', t + 0.3, -40, 'lin').key('rz', t1, 30, 'lin');
+    ring.set('anchor', [400, 400, 0]); ring.set('pos', [400, 400, 2]);
+    const pulse = add({ type: 'ellipse', name: src + ' pulse ring', parent: L, pos: [400, 400, 3], size: [2 * R0, 2 * R0], stroke: col, sw: 6 * k }).span(t + 0.4, t + 1.5);
+    pulse.key('scale', t + 0.45, S3(100), 'hold').key('scale', t + 1.45, S3(132), 'O');
+    pulse.key('op', t + 0.45, 90, 'hold').key('op', t + 1.45, 0, 'S');
+    return ring;
+  }
+
   // ================================================================ 21.92 suppliers burst out of the logo (left)
   const SUP = [420, 640, 0];
   const supN = add({ type: 'null', name: 'Suppliers (cluster)', pos: SUP, ry: 0 }).span(21.9, 28.6);
@@ -211,14 +229,19 @@ function build() {
       X.key('pos', t, from, 'hold').key('pos', t + 0.75, [p[0], p[1], p[2] + (X === ring ? 3 : 0)], 'O');
       blurIn(X, t, X === ring ? 100 : s, { d: 0.6, k: 0.2 });
     }
+    accent(L, src, px, t, 28.6);
     return L;
   });
-  // 22.24 "verified": a red shield lands on each supplier
+  // 22.24 "verified": a badge lands on each supplier's rim, on the side facing away from the others
+  const BADGE_A = [-45, 200, 25, 125];
   supL.forEach((L, i) => {
-    const sh = add({ type: 'image', src: 'shield', name: 'Verified shield ' + (i + 1), parent: L, pos: [690, 120, -8], scale: S3(0) }).span(22.2, 28.6);
-    blurIn(sh, 22.3 + 0.09 * i, (100 / 288 * 100) * 800 / SUPS[i][2], { d: 0.5, k: 0.3, b: 18 });   // ~100 px
+    const a = BADGE_A[i] * Math.PI / 180, r = 400 + 4;
+    const sh = add({ type: 'image', src: 'badge_verified', name: 'Verified badge ' + (i + 1), parent: L, pos: [400 + r * Math.cos(a), 400 + r * Math.sin(a), -150], scale: S3(0) }).span(22.2, 28.6);
+    blurIn(sh, 22.3 + 0.09 * i, 44 * 800 / SUPS[i][2], { d: 0.5, k: 0.3, b: 18 });   // ~88 px across
   });
-  const ver = img('chip_verified', 'Verified supplier (card)', [SUP[0] + 260, SUP[1] - 430, -260], 70).span(22.3, 28.6);
+  // the "Verified supplier" card sits right beside the top supplier's badge
+  const sup0 = SUPS[0], bA = BADGE_A[0] * Math.PI / 180, bR = sup0[2] / 2;
+  const ver = img('chip_verified', 'Verified supplier (card)', [sup0[1][0] + bR * Math.cos(bA) + 70 + 178, sup0[1][1] + bR * Math.sin(bA), sup0[1][2] - 20], 70, { parent: supN }).span(22.3, 28.6);
   blurIn(ver, 22.42, 70, { d: 0.6 });
   // 22.90 "Chinese"
   const cn = img('chip_cn', 'Shenzhen - China (label)', [SUP[0] - 40, SUP[1] + 590, 40], 92).span(22.8, 28.6);
@@ -226,15 +249,34 @@ function build() {
 
   // ================================================================ 23.4 the red line: suppliers -> Markpedia -> buyers; the camera follows it
   const BUY = [2760, 560, 0];
-  const lineC = smoothPath([[SUP[0] + 150, SUP[1] - 60, 0], [700, 600, 0], [LOGO[0] - 150, LOGO[1] + 10, 0], [LOGO[0] + 150, LOGO[1] + 20, 0], [1400, 650, 0], [1800, 480, 0], [2200, 470, 0], [BUY[0] - 330, BUY[1] + 30, 0]], 80);
-  const line = add({ type: 'path', name: 'Connection line', pts: lineC.map(p => [p[0], p[1]]), closed: false, stroke: RED, sw: 7, trim: 0 }).span(23.3, 28.4);
-  const LT0 = 23.38, LT1 = 25.25, lineU = t => H(cl((t - LT0) / (LT1 - LT0), 0, 1));
-  line.key('trim', LT0, 0).key('trim', LT1, 100, 'H');
+  // a line leaves each supplier; they merge into one just before the logo, and that one line runs on to the buyers
+  const JOIN = [LOGO[0] - 250, LOGO[1] + 8, 0];
+  const lineC = smoothPath([JOIN, [LOGO[0] - 150, LOGO[1] + 10, 0], [LOGO[0] + 150, LOGO[1] + 20, 0], [1400, 650, 0], [1800, 480, 0], [2200, 470, 0], [BUY[0] - 330, BUY[1] + 30, 0]], 80);
+  // each line starts on its supplier's rim as the camera sees it at 24.1 (the photos sit at different depths and the
+  // cluster turns; the lines are flat, so their ends are projected through the lens onto the lines' plane)
+  const TL = 24.1, eye = (() => { const m = C.mul(C.mul(C.mul(C.T(...tgtF(TL)), C.Ry(yawF(TL))), C.Rx(pitF(TL))), C.T(0, 0, -distF(TL))); return [m[3], m[7], m[11]]; })();
+  const ryS = lerp(6, -14, (TL - 21.9) / (28.6 - 21.9)) * Math.PI / 180, ZL = 10;
+  const bez3 = (a, b, c, d, n) => { const o = []; for (let k = 0; k <= n; k++) { const u = k / n, v = 1 - u; o.push([0, 1].map(j => v * v * v * a[j] + 3 * v * v * u * b[j] + 3 * v * u * u * c[j] + u * u * u * d[j])); } return o; };
+  SUPS.forEach(([src, p, px], i) => {
+    const W = [SUP[0] + p[0] * Math.cos(ryS) + p[2] * Math.sin(ryS), SUP[1] + p[1], SUP[2] - p[0] * Math.sin(ryS) + p[2] * Math.cos(ryS)];
+    const u = (ZL - eye[2]) / (W[2] - eye[2]), c = [eye[0] + (W[0] - eye[0]) * u, eye[1] + (W[1] - eye[1]) * u], r = px / 2 * u + 10;
+    const d = [JOIN[0] - c[0], JOIN[1] - c[1]], dl = Math.hypot(d[0], d[1]), n = [d[0] / dl, d[1] / dl];
+    const a = [c[0] + n[0] * r, c[1] + n[1] * r], L = Math.hypot(JOIN[0] - a[0], JOIN[1] - a[1]);
+    const fc = bez3(a, [a[0] + n[0] * L * 0.35, a[1] + n[1] * L * 0.35], [JOIN[0] - L * 0.45, JOIN[1]], JOIN, 40);   // leaves the rim straight out, arrives level
+    const f = add({ type: 'path', name: 'Supplier line ' + (i + 1), pts: fc, closed: false, stroke: RED, sw: 4.5, trim: 0, anchor: [JOIN[0], JOIN[1], 0], pos: [JOIN[0], JOIN[1], ZL] }).span(23.3, 28.4);
+    const t0 = 23.38 + 0.08 * i;
+    f.key('trim', t0, 0).key('trim', 24.1, 100, [55, 20]);        // all four arrive together, still moving, and become one
+    blurOut(f, 27.6, null, { d: 0.5, b: 16 });
+  });
+  // the line sits just behind the logo plane: it runs under the badge, not across it
+  const line = add({ type: 'path', name: 'Connection line', pts: lineC.map(p => [p[0], p[1]]), closed: false, stroke: RED, sw: 7, trim: 0, anchor: [LOGO[0], LOGO[1], 0], pos: [LOGO[0], LOGO[1], 8] }).span(23.3, 28.4);   // anchored at the logo: 3D sorting measures from here
+  const LT0 = 24.08, LT1 = 25.3, lineU = t => H(cl((t - LT0) / (LT1 - LT0), 0, 1));
+  line.key('trim', LT0, 0).key('trim', LT1, 100, [18, 85]);   // picks up the speed the four lines arrive with
   const head = add({ type: 'ellipse', name: 'Line head', size: [22, 22], fill: RED }).span(LT0, 26.0);
-  head.bake('pos', t => arcAt(lineC, lineU(t)), LT0, LT1, 0.3);
+  head.bake('pos', t => { const p = arcAt(lineC, lineU(t)); return [p[0], p[1], 7]; }, LT0, LT1, 0.3);
   head.key('op', 25.25, 100).key('op', 25.7, 0, 'S');
   const glowDot = add({ type: 'ellipse', name: 'Line head glow', size: [70, 70], fill: RED, op: 25 }).span(LT0, 25.8);
-  glowDot.bake('pos', t => { const p = arcAt(lineC, lineU(t)); return [p[0], p[1], 1]; }, LT0, LT1, 0.3);
+  glowDot.bake('pos', t => { const p = arcAt(lineC, lineU(t)); return [p[0], p[1], 9]; }, LT0, LT1, 0.3);
   glowDot.key('blur', LT0, 14).key('blur', 25.25, 14).key('blur', 25.6, 40, 'I');
 
   // ================================================================ 25.06 "serious African business buyers" (right)
@@ -249,6 +291,7 @@ function build() {
       X.key('pos', t, from, 'hold').key('pos', t + 0.75, [p[0], p[1], p[2] + (X === ring ? 3 : 0)], 'O');
       blurIn(X, t, X === ring ? 100 : s, { d: 0.6, k: 0.2 });
     }
+    accent(L, src, px, t, 28.6);
     return L;
   });
   const cm = img('chip_cm', 'Douala - Cameroon (label)', [BUY[0] + 20, BUY[1] + 560, 60], 92).span(25.3, 28.6);

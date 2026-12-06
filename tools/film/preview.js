@@ -68,7 +68,7 @@ function render(t) {
     if (e._adj) { const b = V(L, 'blur', t) || 0; e.style.display = b > 0.05 ? 'block' : 'none'; e.style.backdropFilter = 'blur(' + (b * 0.5).toFixed(2) + 'px)'; list.push([0, 0, idx, e]); return; }
     let M = w(L, t), depth = 0;
     if (L.three) {
-      const MV = CORE.mul(view, M), a = D.assets[L.src], c = a ? [a.w / 2, a.h / 2, 0] : [0, 0, 0];
+      const MV = CORE.mul(view, M), a = D.assets[L.src], c = a ? [a.w / 2, a.h / 2, 0] : (V(L, 'anchor', t) || [0, 0, 0]);   // sorted from the anchor point, as After Effects does
       const pc = CORE.app(MV, c); depth = pc[2];
       // cull anything touching or behind the lens
       let bad = pc[2] < 20;
