@@ -69,6 +69,10 @@ function build() {
   F.asset('p1_investment', { file: 'film/p1_investment.png', w: 505, h: 95, type: 'image' });
   F.asset('clip_handshake', { file: 'film/clip_handshake.mp4', w: 1920, h: 1080, type: 'video' });
   F.asset('onep', { w: 1920, h: 1080, type: 'precomp' });
+  // the storefront in pieces (tools/film/prep_store.py): it builds on screen like the dashboard does
+  const SP = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'animations', 'Markpedia', 'film', 'store_pieces.json'), 'utf8'));
+  F.asset('ui_store_base', { file: 'film/ui_store_base.jpg', w: 1920, h: 1080, type: 'image' });
+  for (const [k, b] of Object.entries(SP)) F.asset('ui_store_' + k, { file: 'film/ui_store_' + k + '.png', w: b[2] - b[0], h: b[3] - b[1], type: 'image' });
   F.asset('bg_dots', { file: 'film/bg_dots.png', w: 2400, h: 2400, type: 'image' });
   for (const k of ['bg_orb', 'bg_orb_blue', 'bg_orb_pink']) F.asset(k, { file: 'film/' + k + '.png', w: 400, h: 400, type: 'image' });
 
@@ -86,17 +90,18 @@ function build() {
     [29.2, [1700, 520, 4950], -1.5, -0.5, 4000, 'P'],                  // fly through the buyers into the page
     [30.8, [1469, 365, 4300], 0, 0, 2250, 'H'],                        // push into the hero / handshake
     [31.8, STORE, 0, 0, 2666.7, 'P'],                                  // dive through to the storefront
+    [32.5, STORE, 0, 0, 2560, 'S'],                                    // centred while it builds, a slow push
     [33.45, [1640, 380, 5800], 5, -3, 3050, 'H'],                      // the carousel
     [35.05, [3000, 430, 5950], -14, -2, 2650, 'H'],                    // round to the meeting
     [36.4, [3230, 430, 5950], -19, -2, 2500, 'S'],                     // settle in on the bubbles
-    [37.75, [4150, 470, 6100], -12, -2, 2350, 'H'],                    // overseas offices
-    [39.45, [5300, 480, 6100], -2, -2, 2550, 'H'],                     // sales teams
-    [40.6, [6200, 500, 6100], 7, -3, 2600, 'H'],                       // keep tracking: distribution networks
+    [37.85, [4250, 480, 6100], -7, -2, 2450, 'H'],                     // overseas offices, centred as it stands
+    [39.3, [5350, 490, 6100], -1, -2, 2450, 'P'],                      // sales teams, centred as it stands
+    [40.45, [6450, 500, 6100], 5, -2, 2450, 'P'],                      // distribution networks
     [42.25, MAPT, 2, -48, 2650, 'H'],                                  // tilt down onto Africa
     [44.95, [MAPT[0] + 120, MAPT[1], MAPT[2] + 60], 17, -41, 2350, 'S'],// slow orbit over the map
     [ONEP0, ONEP, 0, 0, 2666.7, 'W'],                                  // whip, land full frame on one platform
   ];
-  const EZN = { H: [75, 90], P: [74, 74], W: [62, 29], S: [50, 50] };
+  const EZN = { H: [75, 90], P: [74, 74], W: [62, 29], S: [50, 50], G: [22, 72] };
   const chan = get => t => {                     // the same curve After Effects draws between these keys
     if (t <= WP[0][0]) return get(WP[0]); const n = WP.length; if (t >= WP[n - 1][0]) return get(WP[n - 1]);
     let i = 0; while (WP[i + 1][0] < t) i++;
@@ -106,7 +111,7 @@ function build() {
   };
   const tgtF = chan(w => w[1]), yawF = chan(w => w[2]), pitF = chan(w => w[3]), distF = chan(w => w[4]);
   const drift = F.add({ type: 'null', name: 'CAM drift (never stops)' });
-  drift.key('pos', T0, [0, 0, 0]).key('pos', 44.95, [150, -40, -240], 'lin').key('pos', ONEP0, [0, 0, 0], 'H');
+  drift.key('pos', T0, [0, 0, 0]).key('pos', 44.95, [36, -10, -60], 'lin').key('pos', ONEP0, [0, 0, 0], 'H');
   const tgt = F.add({ type: 'null', name: 'CAM target', parent: drift });
   const yaw = F.add({ type: 'null', name: 'CAM yaw', parent: tgt });
   const pit = F.add({ type: 'null', name: 'CAM pitch', parent: yaw });
@@ -270,25 +275,49 @@ function build() {
   blurOut(vid, 31.2, null, { d: 0.42, b: 40 });
 
   // ================================================================ 31.7 "Showcase your products": the storefront, its cards rise into a carousel
-  const store = img('ui_store_products', 'Supplier storefront', STORE, 100).span(31.25, 37.0);
+  // flat, like the dashboard in the one-platform beat: the empty page, then the bars, the menu, the categories, the cards
+  // pieces float a little in front of the page (After Effects sorts 3D layers by distance: coplanar ones would swap
+  // as the camera turns), pulled toward the landing camera and scaled so they sit exactly in place from there
+  const EYE = [STORE[0], STORE[1], STORE[2] - 2666.7], pull = (p, dz) => { const k = (p[2] - dz - EYE[2]) / (p[2] - EYE[2]); return { p: EYE.map((e, i) => e + (p[i] - e) * k), k }; };
+  const SPX = (b, z) => [STORE[0] + (b[0] + b[2]) / 2 - 960, STORE[1] + (b[1] + b[3]) / 2 - 540, STORE[2] - z];
+  const store = img('ui_store_base', 'Supplier storefront (empty page)', STORE, 100).span(31.25, 37.0);
   store.key('op', 31.3, 0, 'hold').key('op', 31.6, 100, 'S');
   store.key('blur', 31.3, 34, 'hold').key('blur', 31.85, 0, 'O');
-  store.key('op', 32.4, 100).key('op', 33.3, 55, 'S');
-  blurOut(store, 35.2, null, { d: 0.8, b: 20 });
-  const hole = add({ type: 'rect', name: 'Storefront (cards lifted)', pos: [STORE[0] + 1118 - 960, STORE[1] + 544 - 540, STORE[2] - 0.5], size: [930, 488], fill: [1, 1, 1], round: 12, op: 0 }).span(32.2, 37.0);
-  hole.key('op', 32.24, 0).key('op', 32.4, 100, 'S');
-  hole.key('op', 35.2, 100).key('op', 36.0, 0, 'S');
+  const storeParts = [store];
+  const piece = (k, t, from, d) => {           // slides in from an offset, through a blur
+    const q = pull(SPX(SP[k], 0), 200), p = q.p, L = img('ui_store_' + k, 'Storefront: ' + k, p, 100 * q.k).span(t - 0.02, 37.0);
+    L.k = q.k;
+    L.key('pos', t, p.map((v, i) => v + (from[i] || 0) * q.k), 'hold').key('pos', t + d, p, 'O');
+    L.key('op', t, 0, 'hold').key('op', t + d * 0.4, 100, 'S');
+    L.key('blur', t, 18, 'hold').key('blur', t + d * 0.8, 0, 'O');
+    storeParts.push(L); return L;
+  };
+  piece('top_logo', 31.36, [0, -40], 0.55); piece('top_user', 31.42, [0, -40], 0.55);
+  piece('menu', 31.46, [-140, 0], 0.6);
+  piece('company', 31.5, [0, 36], 0.6); piece('buttons', 31.58, [0, 36], 0.6);
+  piece('side', 31.56, [-120, 0], 0.65);
+  [4, 5, 6, 7].forEach(i => {                 // the second row of cards pops in after the first (the first row is the carousel's cards)
+    const L = piece('card' + i, 31.9 + 0.07 * (i - 4), [0, 60], 0.6);
+    L.key('scale', 31.9 + 0.07 * (i - 4), S3(92 * L.k), 'hold').key('scale', 31.9 + 0.07 * (i - 4) + 0.6, S3(100 * L.k), 'O');
+  });
+  for (const L of storeParts) { L.key('op', 32.4, 100).key('op', 33.3, 55, 'S'); blurOut(L, 35.2, null, { d: 0.8, b: 20 }); }
   const car = add({ type: 'null', name: 'Carousel', pos: CAR, ry: 0 }).span(32.2, 36.4);
   car.key('ry', 32.24, 0, 'lin').key('ry', 36.4, -64, 'lin');
   const cards = [0, 1, 2, 3].map(i => {
-    const flat = [STORE[0] + 770 + 232 * i - 960 - CAR[0], STORE[1] + 544 - 540 - CAR[1], STORE[2] - 1 - CAR[2]];
+    const fq = pull([STORE[0] + 770 + 232 * i - 960, STORE[1] + 544 - 540, STORE[2]], 200), fk = fq.k;
+    const flat = [fq.p[0] - CAR[0], fq.p[1] - CAR[1], fq.p[2] - CAR[2]];
     const phi = (i - 1.5) * 32 * Math.PI / 180, R = 600;
     const ring = [R * Math.sin(phi), 0, -R * Math.cos(phi) + 120];
-    const c = img('ui_card' + i, 'Product card ' + (i + 1), flat, 50, { parent: car, ry: 0 }).span(32.2, 36.4);
+    const c = img('ui_card' + i, 'Product card ' + (i + 1), flat, 50 * fk, { parent: car, ry: 0 }).span(31.6, 36.4);
+    const tin = 31.7 + 0.07 * i;              // pops in on the page with "Showcase your products"
+    c.key('pos', tin, [flat[0], flat[1] + 60 * fk, flat[2]], 'hold').key('pos', tin + 0.6, flat, 'O');
+    c.key('op', tin, 0, 'hold').key('op', tin + 0.24, 100, 'S');
+    c.key('blur', tin, 18, 'hold').key('blur', tin + 0.48, 0, 'O');
+    c.key('scale', tin, S3(46 * fk), 'hold').key('scale', tin + 0.6, S3(50 * fk), 'O');
     const t = 32.62 + 0.07 * i;
     c.key('pos', t, flat).key('pos', t + 0.85, ring, 'H');
     c.key('ry', t, 0).key('ry', t + 0.85, -(i - 1.5) * 32, 'H');
-    c.key('scale', t, S3(50)).key('scale', t + 0.85, S3(74), 'H');
+    c.key('scale', t, S3(50 * fk)).key('scale', t + 0.85, S3(74), 'H');
     blurOut(c, 35.25 + 0.05 * i, null, { d: 0.5, b: 26 });
     return c;
   });
@@ -415,13 +444,13 @@ function build() {
     { text: 'Cross-border trade,', size: 96, bold: true, color: '#FFFFFF', y: 0, cues: [29.40, 29.98] },
     { text: 'made easier.', size: 96, color: '#FFFFFF', y: 112, cues: [30.10, 30.30] }], { just: 'L', out: 30.95, dof: false });
   // 31.70 "Showcase your products"
-  // in the storefront's empty column, but brought forward in depth (same place on screen) so the lifting cards pass behind
-  const camS = [STORE[0], STORE[1], STORE[2] - 2666.7], onPage = [STORE[0] + 346 - 960, STORE[1] + 660 - 540, STORE[2] - 40], kS = (5350 - camS[2]) / (onPage[2] - camS[2]);
-  const sg = grp('Showcase', onPage.map((v, i) => camS[i] + (v - camS[i]) * kS), 31.6, 33.6); sg.set('scale', [kS * 100, kS * 100, kS * 100]);
+  // on the page itself, in the categories column under the list (gone before the cards lift)
+  const sq = pull([STORE[0] + 352 - 960, STORE[1] + 650 - 540, STORE[2]], 260);
+  const sg = grp('Showcase', sq.p, 31.6, 33.6); sg.set('scale', S3(sq.k * 100));
   typeset('Showcase', sg, [
-    { text: 'Showcase', size: 70, bold: true, y: 0, cues: [31.70] },
-    { text: 'your', size: 70, bold: true, y: 82, cues: [32.02] },
-    { text: 'products.', size: 70, bold: true, color: REDH, y: 164, cues: [32.24] }], { just: 'L', out: 32.55, dof: false });
+    { text: 'Showcase', size: 52, bold: true, y: 0, cues: [31.70] },
+    { text: 'your', size: 52, bold: true, y: 62, cues: [32.02] },
+    { text: 'products.', size: 52, bold: true, color: REDH, y: 124, cues: [32.24] }], { just: 'L', out: 32.55, dof: false });
   // 36.48 "without investing in ...": one word holds the whole beat, the costs stand up beside it and fall away
   typeset('Without', grp('Without', [4250, 215, 5700], 36.4, 41.7), [
     { text: 'Without', size: 150, bold: true, color: REDH, y: 0, cues: [36.48] }], { just: 'C', out: 40.95 });

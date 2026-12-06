@@ -236,7 +236,8 @@ if (FILM) {
   const main = allComps.find(c => c.name === D.title);
   ok(main && Math.abs(main.duration - D.dur) < 1e-9 && main.frameRate === 60, 'film comp ' + D.dur + ' s at 60 fps');
   ok(main && !main.displayStartTime, 'comp starts at 0 (no start timecode, so scripted key times cannot shift)');
-  ok(main.arr.find(l => l.name === 'CAM target').root.kids.find(k => k.matchName === 'ADBE Transform Group').kids.find(k => k.matchName === 'ADBE Position').keys.length === 15, 'camera: 15 eased framing keys, not baked samples');
+  { const nk = main.arr.find(l => l.name === 'CAM target').root.kids.find(k => k.matchName === 'ADBE Transform Group').kids.find(k => k.matchName === 'ADBE Position').keys.length, nd = D.layers.find(l => l.name === 'CAM target').props.pos.k.length;
+    ok(nk === nd && nk < 30, 'camera: ' + nk + ' eased framing keys (data ' + nd + '), not baked samples'); }
   ok(main.arr.length === D.layers.length, 'one AE layer per film layer: ' + main.arr.length + ' / ' + D.layers.length);
   const onep = allComps.find(c => /One platform/.test(c.name)); ok(onep && onep.frameRate === 30, 'one-platform comp built');
   const cam = main.arr.find(l => l.kind === 'camera'); ok(cam && cam.autoOrient === 'AO_NONE', 'one-node camera (no auto-orient)');
