@@ -192,6 +192,22 @@ BK.payMaskX = track(F => F.pay.pv > 0 ? (6 + F.pay.hd[0]) / K : undefined, .1, 5
 const ticks = (a, b, base, add) => { const r = []; for (let f = Math.round(a * FPS); f <= Math.round(b * FPS) + 1; f++) r.push([f / FPS, money(base + add * seg(f / FPS, a, b, TICK))]); return r.filter((x, i, A) => i === 0 || x[1] !== A[i - 1][1]); };
 BK.net = ticks(2.2, 3.2, 0, 20774); BK.bal = ticks(5.05, 6.1, 143680, 20774);
 BK.pill = { w: [[2.05, 200], [2.4, 120]] };
+// depth of field and card shadows, baked (no expressions: AE 2020 threw "Internal error" on the self-referencing ones)
+const dofAt = t => 2.2 * seg(t, .95, 1.9, HOUSE) * (1 - seg(t, 4.9, 5.6, HOUSE));
+const sharpOf = n => t => 1 - cl(cardZ(n, t) / 8, 0, 1);          // a card nearer than 8 px to the viewer is in focus
+BK.baseBlur = track(F => dofAt(F.t) / K, .05);
+BK.fx = {};
+for (const [n] of CAS) {
+  const sh = sharpOf(n), b = LJ[n], x = (b[0] + b[2] / 2) * K - OX, y = (b[1] + b[3] / 2) * K - OY;
+  const opA = t => 100 * cl((t - T0[n]) / .1, 0, 1), l = t => Math.max(0, cardZ(n, t));
+  BK.fx[n] = {
+    blur: track(F => dofAt(F.t) * sh(F.t) / K, .05),
+    shP: track(F => [x, y + 3 + l(F.t) * .35, 1], .05),
+    shS: track(F => { const c = cardC(n, F.t); return [100 * lerp(.92, 1, c), 100 * lerp(.25, 1, c), 100]; }, .05),
+    shO: track(F => opA(F.t) / 100 * (5 + Math.min(22, l(F.t) / 4)), .05),
+    shB: track(F => 5 + l(F.t) * .6, .05),
+  };
+}
 
 const CARDS = CAS.map(([n, t0]) => ({ n, t0, box: LJ[n], lifts: !!LIFTS[n] }));
 const DATA = { FPS, DUR, K, OX, OY, DX, DY, PERSP, CARDS, LJ: { bars: LJ.bars, bar_colour: LJ.bar_colour, net_value: LJ.net_value, kpi1: LJ.kpi1, payout: LJ.payout, chart: LJ.chart, kpi2: LJ.kpi2 },
@@ -221,7 +237,6 @@ const section = String.raw`
     }
     function three(L) { L.threeDLayer = true; return L; }
     function slider(L, name, v) { var i = fxAdd(L, "ADBE Slider Control"); fx(L, i).name = name; fset(L, i, ["Slider", "ADBE Slider Control-0001"], v); return i; }
-    function dofExpr(ref) { return "var z = -" + ref + ".transform.position[2]; var d = thisComp.layer(\"CTRL\").effect(\"DOF\")(\"Slider\"); z > 8 ? 0 : d / " + D.K + ";"; }
 
     function findAssets() {
         var here = File($.fileName).parent, tries = [here.fsName + "/Markpedia", here.parent.fsName + "/animations/Markpedia"], i, f;
@@ -251,13 +266,11 @@ const section = String.raw`
         return c;
     }
 
-    function run() {
-        var dir, comp, fold, dashDir, artDir, bg, cam, ctrl, dash, L, sh, i, j, c, b, n, x, y, gi, ii, it, hero, heroK, heroC, cur, burst, base, m, items = {}, d, ref, lay, card, rows, tag, art;
-        dir = findAssets(); if (!dir) { alert("No Markpedia folder chosen. Nothing was made."); return; }
+    // builds the beat's comp inside MK.folder and returns it (the film script nests it)
+    function buildOnePlatform(dir) {
+        var comp, fold, dashDir, artDir, bg, cam, ctrl, dash, L, sh, i, j, c, b, n, x, y, gi, ii, it, hero, heroK, heroC, cur, burst, base, m, items = {}, d, ref, lay, card, rows, tag, art;
         dashDir = dir.fsName + "/layers/dashboard/"; artDir = dir.fsName + "/art/";
-        app.beginUndoGroup("Markpedia - one platform");
-        try {
-            MK.folder = app.project.items.addFolder("Markpedia - one platform");
+        {
             fold = app.project.items.addFolder("dashboard layers"); fold.parentFolder = MK.folder;
             items.base = imp(dashDir + "base.png", fold);
             for (i = 0; i < D.CARDS.length; i++) items[D.CARDS[i].n] = imp(dashDir + D.CARDS[i].n + ".png", fold);
@@ -293,8 +306,7 @@ const section = String.raw`
             P(cam).expression = "[960 - 6 * time, 540 - 3 * time];";
             KE(S(cam), 4.9, [100, 100], 6.27, [105, 105], D.EZ.PUSH);
             S(cam).expression = "[value[0] + 2.5 * time, value[1] + 2.5 * time];";
-            ctrl = nul(comp, "CTRL"); slider(ctrl, "DOF", 0);
-            K(fp(ctrl, 1, ["Slider", "ADBE Slider Control-0001"]), [[0.95, 0, null, 75], [1.9, 2.2, 90, 75], [4.9, 2.2, 75, 75], [5.6, 0, 90, null]]);
+            ctrl = nul(comp, "CTRL");   // holds the voiceover markers
 
             // ======== orbit guide (dashed ellipse the badges ride), draws on with the payment badges
             L = SL(comp, "Orbit guide"); gi = addGroup(L, "orbit"); ellItem(L, gi, 1400, 720);
@@ -329,7 +341,7 @@ const section = String.raw`
             K(O(base), [[0, 0, 0, 0], [0.3, 100, 0, 0]]);
             m = base.property("ADBE Mask Parade").addProperty("ADBE Mask Atom"); m = base.property("ADBE Mask Parade").property(1);
             K(m.property("ADBE Mask Shape"), [[0.12, rrShape(3840 * 0.12 / 2, 1080, 3840 * 0.12, 2160, 12 / D.K), null, 75], [0.95, rrShape(1920, 1080, 3840, 2160, 12 / D.K), 90, null]]);
-            i = blur(base, 0); blurProp(base, i).expression = "thisComp.layer(\"CTRL\").effect(\"DOF\")(\"Slider\") / " + D.K + ";";
+            i = blur(base, 0); KB(blurProp(base, i), D.BK.baseBlur);
 
             // cards: each grows up out of its well (scale-Y 25 -> 100 %, z 70 px -> 0, land 77/95); some lift out later
             for (i = 0; i < D.CARDS.length; i++) {
@@ -344,12 +356,9 @@ const section = String.raw`
                 if (card.lifts) { rows = []; for (j = 0; j < D.BK.z[n].length; j++) rows.push([D.BK.z[n][j][0], [x, y, D.BK.z[n][j][1]]]); KB(P(lay), rows); }
                 else K(P(lay), [[card.t0, [x, y, -70], null, D.EZ.LAND[0]], [card.t0 + 0.6, [x, y, 0], D.EZ.LAND[1], null]]);
                 if (n === "alert1") KB(R(lay), D.BK.wob);
-                j = blur(lay, 0); blurProp(lay, j).expression = dofExpr("thisLayer");
-                ref = "thisComp.layer(\"" + n + "\")";
-                P(sh).expression = "var p = " + ref + ".transform.position; var l = Math.max(0, -p[2]); [p[0], p[1] + 3 + l * 0.35, 1];";
-                S(sh).expression = "var s = " + ref + ".transform.scale; [s[0] / " + D.K + ", s[1] / " + D.K + ", 100];";
-                O(sh).expression = "var l = Math.max(0, -" + ref + ".transform.position[2]); " + ref + ".transform.opacity / 100 * (5 + Math.min(22, l / 4));";
-                j = blur(sh, 6); blurProp(sh, j).expression = "var l = Math.max(0, -" + ref + ".transform.position[2]); 5 + l * 0.6;";
+                j = blur(lay, 0); KB(blurProp(lay, j), D.BK.fx[n].blur);
+                KB(P(sh), D.BK.fx[n].shP); KB(S(sh), D.BK.fx[n].shS); KB(O(sh), D.BK.fx[n].shO);
+                j = blur(sh, 6); KB(blurProp(sh, j), D.BK.fx[n].shB);
                 DASHF[n] = lay;
             }
             // chart bars: separate layers that grow (3 frames apart); Sunday jumps when the order is paid
@@ -360,14 +369,14 @@ const section = String.raw`
                 rows = [[0.85 + i * 0.1, [100, 0, 100], null, D.EZ.LAND[0]], [1.55 + i * 0.1, [100, 100, 100], D.EZ.LAND[1], null]];
                 if (i === 6) { rows[1][3] = D.EZ.LAND[0]; rows.push([2.3, [100, 100, 100], D.EZ.LAND[1], D.EZ.LAND[0]]); rows.push([2.9, [100, 112.7, 100], D.EZ.LAND[1], null]); }
                 K(S(L), rows);
-                j = blur(L, 0); blurProp(L, j).expression = dofExpr("thisLayer.parent");
+                j = blur(L, 0); KB(blurProp(L, j), D.BK.fx.chart.blur);
             }
             // Net Profit ticks to $20,774 after the click
             b = D.LJ.net_value;
             L = three(TXT(comp, "0", { size: 15 / D.K, color: "0B1B33", font: UI_BOLD, name: "Net Profit value" })); pj(L, DASHF.kpi1);
             P(L).setValue([b[0] - D.LJ.kpi1[0] + 16, b[1] - D.LJ.kpi1[1] + 12 + 15 / D.K * 0.78, -1]);
             for (i = 0; i < D.BK.net.length; i++) setText(L, D.BK.net[i][0], D.BK.net[i][1]);
-            j = blur(L, 0); blurProp(L, j).expression = dofExpr("thisLayer.parent");
+            j = blur(L, 0); KB(blurProp(L, j), D.BK.fx.kpi1.blur);
             // payout: balance ticks, the line draws with the value tag riding its head
             L = three(TXT(comp, "Available", { size: 7 / D.K, color: "7C8AA5", font: UI_FONT, name: "Payout label" })); pj(L, DASHF.payout); P(L).setValue([9 / D.K, (38 + 7) / D.K, -1]);
             L = three(TXT(comp, "$143,680", { size: 16 / D.K, color: "0B1B33", font: UI_BOLD, name: "Payout balance" })); pj(L, DASHF.payout); P(L).setValue([9 / D.K, (47 + 14) / D.K, -1]);
@@ -448,6 +457,16 @@ const section = String.raw`
 
             marker(comp.layer("CTRL"), 0.9, "order management"); marker(comp.layer("CTRL"), 2.1, "cross-border payments");
             marker(comp.layer("CTRL"), 3.4, "international logistics"); marker(comp.layer("CTRL"), 4.9, "together in one platform");
+        }
+        return comp;
+    }
+    function run() {
+        var dir = findAssets(), comp;
+        if (!dir) { alert("No Markpedia folder chosen. Nothing was made."); return; }
+        app.beginUndoGroup("Markpedia - one platform");
+        try {
+            MK.folder = app.project.items.addFolder("Markpedia - one platform");
+            comp = buildOnePlatform(dir);
             comp.openInViewer();
         } catch (e) { alert("Something went wrong: " + e.toString() + (e.line ? " (line " + e.line + ")" : "")); }
         finally { app.endUndoGroup(); }
@@ -464,6 +483,8 @@ const head = `/*
 */
 (function () {
 `;
+module.exports = { section, lib, DATA };
+if (require.main !== module) return;
 const out = head + lib + section + '\n    run();\n})();\n';
 fs.writeFileSync(path.join(root, 'animations', 'Markpedia_OnePlatform.jsx'), out);
 console.log('written', out.length, 'bytes,', nKeys, 'baked keys; hero born', JSON.stringify(born.hero.map(v => +v.toFixed(1))));

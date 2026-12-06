@@ -1,0 +1,397 @@
+// Scene 1 of the Markpedia film: VO 21.48 -> 52.37 ("Markpedia connects ..." to the end of "... in one platform").
+// One continuous camera move through a 3D world. Every element enters and leaves through a Gaussian blur.
+// node tools/film/scene1.js  -> returns the Film (module) or writes scene1.json (CLI)
+'use strict';
+const fs = require('fs'), path = require('path');
+const { Film, C } = require('./engine');
+
+const ROOT = path.join(__dirname, '..', '..');
+const FILMDIR = path.join(ROOT, 'animations', 'Markpedia', 'film');
+const T0 = 1289 / 60, T1 = 3142 / 60;            // 21.483 -> 52.367
+const ONEP0 = 2764 / 60;                          // 46.067: the one-platform beat starts (its own comp, 6.3 s)
+
+const RED = [0.784, 0.063, 0.18], NAVY = [0, 0.141, 0.294], GROUND = [0.953, 0.961, 0.98];
+
+// ---------------------------------------------------------------- small maths
+const lerp = (a, b, u) => a + (b - a) * u;
+const lerpV = (a, b, u) => a.map((v, i) => lerp(v, b[i], u));
+const cl = (v, a, b) => Math.max(a, Math.min(b, v));
+const ez = (o, i) => C.bez(o / 100, i / 100);
+const H = ez(75, 90), O = ez(12, 88), IN = ez(85, 12);
+// smooth curve through timed waypoints (Catmull-Rom tangents; 'stop' = zero velocity there). Nothing ever stops
+// between waypoints, so the camera is always travelling.
+function spline(pts) {
+  const n = pts.length, isA = Array.isArray(pts[0][1]);
+  const V = pts.map(p => isA ? p[1] : [p[1]]);
+  const tan = pts.map((p, i) => {
+    if (p[2] === 'stop' || i === 0 || i === n - 1) return V[0].map(() => 0);
+    return V[i].map((_, d) => (V[i + 1][d] - V[i - 1][d]) / (pts[i + 1][0] - pts[i - 1][0]));
+  });
+  return t => {
+    let i = 0; if (t <= pts[0][0]) return isA ? V[0].slice() : V[0][0];
+    if (t >= pts[n - 1][0]) return isA ? V[n - 1].slice() : V[n - 1][0];
+    while (pts[i + 1][0] < t) i++;
+    const t0 = pts[i][0], t1 = pts[i + 1][0], h = t1 - t0, u = (t - t0) / h;
+    const h00 = 2 * u * u * u - 3 * u * u + 1, h10 = u * u * u - 2 * u * u + u, h01 = -2 * u * u * u + 3 * u * u, h11 = u * u * u - u * u;
+    const r = V[i].map((a, d) => h00 * a + h10 * h * tan[i][d] + h01 * V[i + 1][d] + h11 * h * tan[i + 1][d]);
+    return isA ? r : r[0];
+  };
+}
+function smoothPath(ctrl, n) {   // Catmull-Rom through control points -> n points
+  const out = [];
+  for (let k = 0; k <= n; k++) {
+    const g = k / n * (ctrl.length - 1), i = Math.min(ctrl.length - 2, Math.floor(g)), u = g - i;
+    const p0 = ctrl[Math.max(0, i - 1)], p1 = ctrl[i], p2 = ctrl[i + 1], p3 = ctrl[Math.min(ctrl.length - 1, i + 2)];
+    out.push(p1.map((_, d) => 0.5 * ((2 * p1[d]) + (-p0[d] + p2[d]) * u + (2 * p0[d] - 5 * p1[d] + 4 * p2[d] - p3[d]) * u * u + (-p0[d] + 3 * p1[d] - 3 * p2[d] + p3[d]) * u * u * u)));
+  }
+  return out;
+}
+function arcAt(pts, s) {        // point at fraction s of the polyline's length
+  const L = [0]; for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + Math.hypot(...pts[i].map((v, d) => v - pts[i - 1][d])));
+  const tot = L[L.length - 1], x = cl(s, 0, 1) * tot; let i = 1; while (i < L.length - 1 && L[i] < x) i++;
+  const u = (x - L[i - 1]) / Math.max(1e-6, L[i] - L[i - 1]); return lerpV(pts[i - 1], pts[i], u);
+}
+
+function build() {
+  const F = new Film({ T0, T1, title: 'Markpedia - Scene 1 (21.48-52.37)' });
+  // ---------------------------------------------------------------- assets
+  const man = f => JSON.parse(fs.readFileSync(path.join(FILMDIR, f), 'utf8'));
+  const mp = man('manifest_photos.json'), ma = man('manifest_art.json').items;
+  const AF = man('manifest_art.json').africa;
+  for (const [k, v] of Object.entries(mp)) F.asset(k, { file: 'film/' + v.file, w: v.w, h: v.h, type: 'image' });
+  for (const [k, v] of Object.entries(ma)) F.asset(k, { file: 'film/' + v.file, w: v.w, h: v.h, type: 'image' });
+  const P1 = { tap: [900, 880], stuck: [695, 695], office: [556, 564], city0: [781, 769], factory: 0, city4: 0, city5: 0, city7: 0 };
+  for (const k of Object.keys(P1)) {
+    const sz = P1[k] || require('child_process').execSync(`python3 -c "from PIL import Image;print(*Image.open('${path.join(FILMDIR, 'p1_' + k + '.jpg')}').size)"`).toString().trim().split(' ').map(Number);
+    F.asset('p1_' + k, { file: 'film/p1_' + k + '.jpg', w: sz[0], h: sz[1], type: 'image' });
+  }
+  F.asset('p1_plate', { file: 'film/p1_plate.png', w: 1920, h: 1080, type: 'image' });
+  F.asset('p1_investment', { file: 'film/p1_investment.png', w: 505, h: 95, type: 'image' });
+  F.asset('clip_handshake', { file: 'film/clip_handshake.mp4', w: 1920, h: 1080, type: 'video' });
+  F.asset('onep', { w: 1920, h: 1080, type: 'precomp' });
+
+  // ---------------------------------------------------------------- the camera: one path through the world
+  const MAP = [5600, 1150, 7700];                       // Africa map centre (lying flat on the floor)
+  const MAPT = [5420, 1150, 7700];                      // where the camera looks on the map
+  const ONEP = [7600, 560, 9200];                       // the one-platform plane (ends exactly full frame)
+  const HERO = [1469, 363, 4300], STORE = [1469, 363, 6200], CAR = [1469, 400, 5650], MEET = [3150, 430, 5950];
+  const WP = [ // t, target, yaw, pitch, dist
+    [T0, [960, 540, 0], 0, 0, 2666.7, 'stop'],
+    [21.95, [955, 541, 0], 0.6, -0.3, 2730],
+    [23.0, [820, 575, 0], 9, -3, 3250],
+    [23.94, [760, 590, 0], 14, -4, 3650],
+    [24.7, [1520, 560, 0], 4, -3, 3500],
+    [25.45, [2380, 560, 0], -9, -2, 3300],
+    [26.7, [2700, 585, 0], -17, -3, 3150],
+    [27.6, [2350, 480, 1900], -9, -2, 3500],
+    [28.6, [1800, 520, 4400], -3, -1, 4000],
+    [29.15, [1700, 520, 4950], -1.5, -0.5, 4000],
+    [29.9, [1490, 380, 4320], 0, 0, 2950],
+    [30.75, [1469, 365, 4300], 0, 0, 2250],
+    [31.25, [1469, 364, 4700], 0, 0, 2400],
+    [31.75, STORE, 0, 0, 2666.7],
+    [32.6, [1480, 380, 6000], 2, -2, 2850],
+    [33.4, [1640, 380, 5800], 5, -3, 3050],
+    [34.1, [2050, 390, 5800], -2, -3, 3000],
+    [35.0, [3000, 430, 5950], -14, -2, 2650],
+    [36.35, [3230, 430, 5950], -19, -2, 2500],
+    [37.6, [4150, 560, 6100], -12, -2, 2350],
+    [38.55, [4450, 560, 6100], -8, -2, 2450],
+    [39.5, [5300, 560, 6100], -2, -2, 2550],
+    [40.55, [5450, 580, 6100], 4, -3, 4500],
+    [41.3, [5500, 900, 7000], 5, -28, 3600],
+    [42.2, MAPT, 2, -48, 2650],
+    [43.6, [MAPT[0] + 40, MAPT[1], MAPT[2] + 20], 10, -45, 2450],
+    [44.9, [MAPT[0] + 120, MAPT[1], MAPT[2] + 60], 17, -41, 2350],
+    [45.55, [6900, 760, 8800], 7, -10, 2900],
+    [ONEP0, ONEP, 0, 0, 2666.7, 'stop'],
+  ];
+  const tgtF = spline(WP.map(w => [w[0], w[1], w[5]])), yawF = spline(WP.map(w => [w[0], w[2], w[5]]));
+  const pitF = spline(WP.map(w => [w[0], w[3], w[5]])), distF = spline(WP.map(w => [w[0], w[4], w[5]]));
+  const tgt = F.add({ type: 'null', name: 'CAM target' }).bake('pos', tgtF, T0, ONEP0, 0.25);
+  const yaw = F.add({ type: 'null', name: 'CAM yaw', parent: tgt }).bake('ry', yawF, T0, ONEP0, 0.02);
+  const pit = F.add({ type: 'null', name: 'CAM pitch', parent: yaw }).bake('rx', pitF, T0, ONEP0, 0.02);
+  const cam = F.add({ type: 'camera', name: 'Camera', parent: pit, mb: false }).bake('pos', t => [0, 0, -distF(t)], T0, ONEP0, 0.25);
+  F.camera = cam;
+  F.dof = {
+    amount: t => 11 * H(cl((t - 21.75) / 0.6, 0, 1)) * (1 - H(cl((t - 45.6) / 0.45, 0, 1))),
+    focus: t => distF(t), max: 30
+  };
+
+  // ---------------------------------------------------------------- helpers
+  const S3 = s => [s, s, s];
+  const add = o => F.add(o);
+  // arrive through a Gaussian blur: blur b -> 0, opacity 0 -> 100, scale k*s -> s (ease out)
+  function blurIn(L, t, s, o = {}) {
+    const d = o.d || 0.55, b = o.b === undefined ? 26 : o.b, k = o.k === undefined ? 0.72 : o.k;
+    L.key('op', t, 0, 'hold').key('op', t + d * 0.45, 100, 'S');
+    L.key('blur', t, b, 'hold').key('blur', t + d, 0, 'O');
+    if (s !== null) L.key('scale', t, S3(s * k), 'hold').key('scale', t + d, S3(s), 'O');
+    return L;
+  }
+  // leave through a Gaussian blur
+  function blurOut(L, t, s, o = {}) {
+    const d = o.d || 0.45, b = o.b === undefined ? 30 : o.b;
+    L.key('op', t, 100).key('op', t + d, 0, 'I');
+    L.key('blur', t, 0).key('blur', t + d, b, 'I');
+    if (s !== null && o.k !== undefined) L.key('scale', t, S3(s)).key('scale', t + d, S3(s * o.k), 'I');
+    return L;
+  }
+  const img = (src, name, pos, s, o = {}) => add(Object.assign({ type: 'image', src, name, pos, scale: S3(s) }, o));
+  // a billboard: a null that turns with the camera's yaw, the layer under it tilts with its pitch (faces the lens)
+  function billboard(name, pos, t0, t1) {
+    return add({ type: 'null', name: name + ' (faces camera)', pos }).bake('ry', yawF, t0, t1, 0.05).span(t0, t1);
+  }
+
+  // ================================================================ 2D ground: Part 1's plate becomes the brand ground
+  add({ type: 'rect', name: 'Ground', three: false, pos: [960, 540], size: [1920, 1080], fill: GROUND, mb: false });
+  const drift = (ax, ay, px, py, ph) => t => [960 + ax * Math.sin((t - T0) * px + ph), 540 + ay * Math.cos((t - T0) * py + ph)];
+  const blobs = [['blob_blue', [-520, -260], 175, 62], ['blob_pink', [560, 330], 150, 48], ['blob_lilac', [420, -380], 160, 70], ['blob_blue', [-360, 420], 120, 40]];
+  blobs.forEach(([src, off, s, op], i) => {
+    const L = add({ type: 'image', src, name: 'Glow ' + (i + 1), three: false, scale: [s, s], op, mb: false });
+    const d = drift(70 + 20 * i, 50, 0.21 + 0.04 * i, 0.17 + 0.05 * i, i * 1.7);
+    L.bake('pos', t => { const p = d(t); return [p[0] + off[0] - 960 + 960, p[1] + off[1]]; }, T0, T1, 0.5);
+  });
+  const plate = add({ type: 'image', src: 'p1_plate', name: 'Part 1 plate (clean)', three: false, pos: [960, 540], mb: false }).span(T0, 22.4);
+  plate.key('op', 21.62, 100).key('op', 22.3, 0, 'S');
+
+  // ================================================================ 21.48 Part 1's ring keeps spiralling into the logo
+  const inv = img('p1_investment', '"Investment?" (Part 1)', [957.5, 539.5, 0], 100, { dof: false }).span(T0, 21.8);
+  inv.key('scale', T0, S3(100)).key('scale', 21.72, S3(58), 'I');
+  inv.key('blur', T0, 0).key('blur', 21.72, 34, 'I');
+  inv.key('op', 21.56, 100).key('op', 21.72, 0, 'S');
+  const BOX = { tap: [647, 175, 218, 213], stuck: [963, 181, 132, 132], office: [1215, 279, 139, 141], city0: [495, 405, 125, 123], factory: [1295, 527, 143, 141], city4: [578, 651, 123, 125], city5: [828, 750, 134, 133], city7: [1096, 710, 147, 143] };
+  const RC = [962, 532], RY = 0.716, DUR = 0.25;
+  for (const [k, b] of Object.entries(BOX)) {
+    const a = F.assets['p1_' + k], s0 = b[2] / a.w * 100;
+    const cx = b[0] + b[2] / 2 - RC[0], cy = (b[1] + b[3] / 2 - RC[1]) / RY;
+    const r0 = Math.hypot(cx, cy), a0 = Math.atan2(cy, cx);
+    const L = img('p1_' + k, 'Part 1 photo ' + k, [0, 0, 0], s0, { dof: false }).span(T0, T0 + DUR + 0.02);
+    const u = t => cl((t - T0) / DUR, 0, 1);
+    L.bake('pos', t => {
+      const s = t - T0, th = a0 + (80 * s + 0.5 * 1500 * s * s) * Math.PI / 180, q = u(t), r = r0 * (1 - (0.75 * q + 0.25 * q * q));
+      return [RC[0] + r * Math.cos(th), RC[1] + RY * r * Math.sin(th), 260 * q * q];
+    }, T0, T0 + DUR, 0.3);
+    L.bake('scale', t => S3(s0 * (1 - 0.7 * u(t) * u(t))), T0, T0 + DUR, 0.05);
+    L.bake('blur', t => 22 * u(t) * u(t), T0, T0 + DUR, 0.2);
+    L.key('op', T0 + DUR * 0.55, 100).key('op', T0 + DUR, 0, 'S');
+  }
+
+  // ================================================================ 21.6 the Markpedia badge forms where the ring collapsed
+  const LOGO = [960, 540, 0];
+  const badge = img('logo_badge', 'Markpedia badge', LOGO, 100).span(21.6, 29.0);
+  badge.key('op', 21.6, 0, 'hold').key('op', 21.74, 100, 'S');
+  badge.key('blur', 21.6, 30, 'hold').key('blur', 22.0, 0, 'O');
+  badge.key('scale', 21.6, S3(30), 'hold').key('scale', 22.05, S3(84), 'O').key('scale', 23.9, S3(78), 'S');
+  // 27.0 -> 28.8 it flies ahead of the camera into the header logo of the marketplace page
+  const PAGE = [1730, 560, 5000], HDR = [PAGE[0] - 1600 + 560, PAGE[1] - 900 + 176, PAGE[2] - 4];
+  badge.key('pos', 26.9, LOGO).key('pos', 28.75, HDR, 'C');
+  badge.key('scale', 26.9, S3(78)).key('scale', 28.75, S3(23), 'C');
+  badge.key('op', 28.55, 100).key('op', 28.85, 0, 'S');
+
+  // ================================================================ 21.92 suppliers burst out of the logo (left)
+  const SUP = [420, 640, 0];
+  const supN = add({ type: 'null', name: 'Suppliers (cluster)', pos: SUP, ry: 0 }).span(21.9, 28.6);
+  supN.key('ry', 21.9, 6, 'lin').key('ry', 28.6, -14, 'lin');
+  const SUPS = [['c_supplier', [40, -260, -180], 330, 22.0], ['c_factory', [-250, 40, 320], 400, 22.08], ['c_qc', [170, 190, -330], 270, 22.16], ['c_shenzhen', [-90, 330, 120], 300, 22.24]];
+  const supL = SUPS.map(([src, p, px, t], i) => {
+    const s = px / 8, from = [LOGO[0] - SUP[0], LOGO[1] - SUP[1], 20];
+    const ring = add({ type: 'ellipse', name: src + ' ring', parent: supN, size: [px + 18, px + 18], fill: [1, 1, 1], pos: from }).span(21.9, 28.6);
+    const L = img(src, src, from, s, { parent: supN, shape: { r: 400 } }).span(21.9, 28.6);
+    for (const X of [L, ring]) {
+      X.key('pos', t, from, 'hold').key('pos', t + 0.75, [p[0], p[1], p[2] + (X === ring ? 3 : 0)], 'O');
+      blurIn(X, t, X === ring ? 100 : s, { d: 0.6, k: 0.2 });
+    }
+    return L;
+  });
+  // 22.24 "verified": a red shield lands on each supplier
+  supL.forEach((L, i) => {
+    const sh = add({ type: 'image', src: 'shield', name: 'Verified shield ' + (i + 1), parent: L, pos: [690, 120, -8], scale: S3(0) }).span(22.2, 28.6);
+    blurIn(sh, 22.3 + 0.09 * i, (100 / 288 * 100) * 800 / SUPS[i][2], { d: 0.5, k: 0.3, b: 18 });   // ~100 px
+  });
+  const ver = img('chip_verified', 'Verified supplier (card)', [SUP[0] + 260, SUP[1] - 430, -260], 70).span(22.3, 28.6);
+  blurIn(ver, 22.42, 70, { d: 0.6 });
+  // 22.90 "Chinese"
+  const cn = img('chip_cn', 'Shenzhen - China (label)', [SUP[0] - 40, SUP[1] + 590, 40], 92).span(22.8, 28.6);
+  blurIn(cn, 22.9, 92, { d: 0.6, k: 0.9 });
+
+  // ================================================================ 23.4 the red line: suppliers -> Markpedia -> buyers; the camera follows it
+  const BUY = [2760, 560, 0];
+  const lineC = smoothPath([[SUP[0] + 150, SUP[1] - 60, 0], [700, 600, 0], [LOGO[0] - 150, LOGO[1] + 10, 0], [LOGO[0] + 150, LOGO[1] + 20, 0], [1400, 650, 0], [1800, 480, 0], [2200, 470, 0], [BUY[0] - 330, BUY[1] + 30, 0]], 80);
+  const line = add({ type: 'path', name: 'Connection line', pts: lineC.map(p => [p[0], p[1]]), closed: false, stroke: RED, sw: 7, trim: 0 }).span(23.3, 28.4);
+  const LT0 = 23.38, LT1 = 25.25, lineU = t => H(cl((t - LT0) / (LT1 - LT0), 0, 1));
+  line.key('trim', LT0, 0).key('trim', LT1, 100, 'H');
+  const head = add({ type: 'ellipse', name: 'Line head', size: [22, 22], fill: RED }).span(LT0, 26.0);
+  head.bake('pos', t => arcAt(lineC, lineU(t)), LT0, LT1, 0.3);
+  head.key('op', 25.25, 100).key('op', 25.7, 0, 'S');
+  const glowDot = add({ type: 'ellipse', name: 'Line head glow', size: [70, 70], fill: RED, op: 25 }).span(LT0, 25.8);
+  glowDot.bake('pos', t => { const p = arcAt(lineC, lineU(t)); return [p[0], p[1], 1]; }, LT0, LT1, 0.3);
+  glowDot.key('blur', LT0, 14).key('blur', 25.25, 14).key('blur', 25.6, 40, 'I');
+
+  // ================================================================ 25.06 "serious African business buyers" (right)
+  const buyN = add({ type: 'null', name: 'Buyers (cluster)', pos: BUY, ry: 0 }).span(24.9, 28.6);
+  buyN.key('ry', 24.9, -6, 'lin').key('ry', 28.6, 12, 'lin');
+  const BUYS = [['c_buyer', [-60, -230, -200], 340, 25.06], ['c_woman', [230, 60, 260], 400, 25.14], ['c_shoppers', [-200, 260, 180], 300, 25.22], ['c_lagos', [180, -330, 380], 260, 25.3]];
+  const buyL = BUYS.map(([src, p, px, t]) => {
+    const s = px / 8, from = [BUY[0] - 330 - BUY[0], 30, 10];
+    const ring = add({ type: 'ellipse', name: src + ' ring', parent: buyN, size: [px + 18, px + 18], fill: [1, 1, 1] }).span(24.9, 28.6);
+    const L = img(src, src, from, s, { parent: buyN, shape: { r: 400 } }).span(24.9, 28.6);
+    for (const X of [L, ring]) {
+      X.key('pos', t, from, 'hold').key('pos', t + 0.75, [p[0], p[1], p[2] + (X === ring ? 3 : 0)], 'O');
+      blurIn(X, t, X === ring ? 100 : s, { d: 0.6, k: 0.2 });
+    }
+    return L;
+  });
+  const cm = img('chip_cm', 'Douala - Cameroon (label)', [BUY[0] + 20, BUY[1] + 560, 60], 92).span(25.3, 28.6);
+  blurIn(cm, 25.44, 92, { d: 0.6, k: 0.9 });
+  const need = img('chip_need', 'Need 20 x 48V (request)', [BUY[0] - 380, BUY[1] - 330, -520], 82).span(25.8, 28.6);
+  blurIn(need, 25.95, 82, { d: 0.6 });
+  need.key('pos', 25.95, [BUY[0] - 380, BUY[1] - 280, -520], 'hold').key('pos', 26.6, [BUY[0] - 380, BUY[1] - 330, -520], 'O');
+
+  // ================================================================ 26.74 "through an integrated marketplace": fly through, into the page
+  const page = img('ui_home', 'Marketplace home page', PAGE, 100).span(26.6, 30.6);
+  page.key('op', 26.7, 0, 'hold').key('op', 27.5, 100, 'S');
+  page.key('blur', 26.7, 40, 'hold').key('blur', 27.9, 0, 'O');
+  page.key('op', 29.75, 100).key('op', 30.45, 0, 'S');
+  // the hero banner on the page lifts out at "making cross-border trade easier"
+  const HERO0 = [PAGE[0] - 1600 + 1339, PAGE[1] - 900 + 703, PAGE[2] - 2];
+  const hero = img('ui_home_hero', 'Hero banner (lifts out)', HERO0, 83.35, { shape: { r: 14 } }).span(28.9, 30.2);
+  hero.key('pos', 29.06, HERO0).key('pos', 29.9, HERO, 'H');
+  hero.key('op', 29.75, 100).key('op', 30.05, 0, 'S');
+  // ...and becomes the live handshake: the frame opens from the banner's shape to the full picture
+  const vid = add({ type: 'video', src: 'clip_handshake', name: 'Handshake (video)', pos: HERO0, scale: S3(81.35), clipT: 0.6, shape: { r: 18 } }).span(29.5, 31.75);
+  vid.key('pos', 29.5, lerpV(HERO0, HERO, 0.62)).key('pos', 29.9, HERO, 'H');
+  vid.key('op', 29.5, 0, 'hold').key('op', 29.9, 100, 'S');
+  vid.key('mask', 29.5, [0, 171, 1920, 909], 'hold').key('mask', 29.95, [0, 171, 1920, 909], 'hold').key('mask', 30.75, [0, 0, 1920, 1080], 'H');
+  vid.key('scale', 30.3, S3(81.35)).key('scale', 31.5, S3(88), 'I');
+  blurOut(vid, 31.2, null, { d: 0.42, b: 40 });
+
+  // ================================================================ 31.7 "Showcase your products": the storefront, its cards rise into a carousel
+  const store = img('ui_store_products', 'Supplier storefront', STORE, 100).span(31.25, 37.0);
+  store.key('op', 31.3, 0, 'hold').key('op', 31.6, 100, 'S');
+  store.key('blur', 31.3, 34, 'hold').key('blur', 31.85, 0, 'O');
+  store.key('op', 32.4, 100).key('op', 33.3, 55, 'S');
+  blurOut(store, 35.2, null, { d: 0.8, b: 20 });
+  const hole = add({ type: 'rect', name: 'Storefront (cards lifted)', pos: [STORE[0] + 1118 - 960, STORE[1] + 544 - 540, STORE[2] - 0.5], size: [930, 488], fill: [1, 1, 1], round: 12, op: 0 }).span(32.2, 37.0);
+  hole.key('op', 32.24, 0).key('op', 32.4, 100, 'S');
+  hole.key('op', 35.2, 100).key('op', 36.0, 0, 'S');
+  const car = add({ type: 'null', name: 'Carousel', pos: CAR, ry: 0 }).span(32.2, 36.4);
+  car.key('ry', 32.24, 0, 'lin').key('ry', 36.4, -64, 'lin');
+  const cards = [0, 1, 2, 3].map(i => {
+    const flat = [STORE[0] + 770 + 232 * i - 960 - CAR[0], STORE[1] + 544 - 540 - CAR[1], STORE[2] - 1 - CAR[2]];
+    const phi = (i - 1.5) * 32 * Math.PI / 180, R = 600;
+    const ring = [R * Math.sin(phi), 0, -R * Math.cos(phi) + 120];
+    const c = img('ui_card' + i, 'Product card ' + (i + 1), flat, 50, { parent: car, ry: 0 }).span(32.2, 36.4);
+    const t = 32.24 + 0.07 * i;
+    c.key('pos', t, flat).key('pos', t + 0.85, ring, 'H');
+    c.key('ry', t, 0).key('ry', t + 0.85, -(i - 1.5) * 32, 'H');
+    c.key('scale', t, S3(50)).key('scale', t + 0.85, S3(74), 'H');
+    blurOut(c, 35.25 + 0.05 * i, null, { d: 0.5, b: 26 });
+    return c;
+  });
+  // 33.08 "receive orders": real Markpedia notifications drop in
+  [0, 1, 2].forEach(i => {
+    const p = [CAR[0] + 720, CAR[1] - 230 + 160 * i, CAR[2] - 260];
+    const n = img('ui_notif' + i, 'Notification ' + (i + 1), p, 74).span(33.0, 35.8);
+    const t = 33.08 + 0.26 * i;
+    n.key('pos', t, [p[0], p[1] - 160, p[2]], 'hold').key('pos', t + 0.6, p, 'O');
+    blurIn(n, t, 74, { d: 0.55, k: 0.92 });
+    blurOut(n, 35.0 + 0.06 * i, null, { d: 0.45 });
+  });
+
+  // ================================================================ 34.08 "build long-term business relationships"
+  const meet = img('ph_meeting', 'Buyer meeting (photo)', MEET, 66, { shape: { r: 30 } }).span(33.9, 38.0);
+  blurIn(meet, 34.08, 66, { d: 0.7, k: 0.94, b: 30 });
+  const q = img('bub_q', 'Buyer asks', [MEET[0] - 330, MEET[1] - 300, MEET[2] - 160], 70).span(34.2, 38.0);
+  blurIn(q, 34.3, 70, { d: 0.5 });
+  const a = img('bub_a', 'Supplier answers', [MEET[0] + 360, MEET[1] + 150, MEET[2] - 210], 70).span(34.8, 38.0);
+  blurIn(a, 34.94, 70, { d: 0.5 });
+  const rep = img('chip_repeat', 'Repeat order', [MEET[0] - 250, MEET[1] + 360, MEET[2] - 260], 70).span(35.2, 38.0);
+  blurIn(rep, 35.3, 70, { d: 0.5 });
+  for (const X of [meet, q, a, rep]) blurOut(X, 37.15, null, { d: 0.55, b: 26 });
+
+  // ================================================================ 36.48 "without investing in overseas offices, sales teams, distribution networks"
+  const PAN = [['ph_office', 'chip_office', 4250, 66, 37.9], ['ph_team', 'chip_team', 5350, 72, 39.22], ['ph_port', 'chip_dist', 6450, 66, 40.36]];
+  PAN.forEach(([src, lab, x, s, t], i) => {
+    const A = F.assets[src];
+    const p = img(src, 'Cost: ' + lab.slice(5), [x, 800, 6100], s, { anchor: [A.w / 2, A.h, 0], rx: -90, shape: { r: 24 } }).span(t - 0.6, 41.7);
+    p.key('rx', t - 0.5, -90).key('rx', t + 0.25, 0, 'O');
+    p.key('op', t - 0.5, 0, 'hold').key('op', t - 0.2, 100, 'S');
+    p.key('blur', t - 0.5, 24, 'hold').key('blur', t + 0.25, 0, 'O');
+    const ls = 6200 / s;                       // the label reads at 62 % in the world
+    const l = img(lab, lab + ' (label)', [A.w / 2, A.h + 95 * 100 / s, -2], ls, { parent: p }).span(t - 0.3, 41.7);
+    blurIn(l, t + 0.05, ls, { d: 0.5, k: 0.9 });
+    // ...and all of them fall away: none of it is needed
+    const t2 = 40.95 + 0.08 * i;
+    p.key('rx', t2, 0).key('rx', t2 + 0.6, 78, 'I');
+    p.key('blur', t2, 0).key('blur', t2 + 0.6, 30, 'I');
+    p.key('op', t2 + 0.25, 100).key('op', t2 + 0.6, 0, 'S');
+  });
+
+  // ================================================================ 41.46 the floor tilts into Africa: new customers, new sales, lower costs
+  const map = img('map_africa', 'Africa map', MAP, 100, { rx: -90 }).span(40.8, 46.2);
+  map.key('op', 40.9, 0, 'hold').key('op', 41.6, 100, 'S');
+  map.key('blur', 40.9, 30, 'hold').key('blur', 41.9, 0, 'O');
+  const cityW = c => [MAP[0] + (AF.cities[c][0] - 1000), MAP[1], MAP[2] - (AF.cities[c][1] - 1060)];
+  const PINS = [['Douala', 'c_buyer', 41.6], ['Abidjan', 'c_woman', 41.72], ['Nairobi', 'c_shoppers', 41.84], ['Kinshasa', 'c_lagos', 41.96], ['Lagos', null, 42.08], ['Accra', null, 42.14], ['Dakar', null, 42.2]];
+  for (const [c, av, t] of PINS) {
+    const lp = AF.cities[c];
+    const pin = img('pin', 'Pin ' + c, [lp[0], lp[1], -3], 100, { parent: map }).span(t - 0.1, 46.2);
+    blurIn(pin, t, 100, { d: 0.45, k: 0.2, b: 12 });
+    if (!av) continue;
+    const w = cityW(c), bb = billboard('Customer ' + c, [w[0], w[1] - 150, w[2]], t - 0.1, 46.2);
+    const ring = add({ type: 'ellipse', name: av + ' map ring', parent: bb, size: [150, 150], fill: [1, 1, 1], pos: [0, 0, 2] }).span(t - 0.1, 46.2);
+    ring.bake('rx', pitF, t - 0.1, 46.2, 0.05);
+    const ph = img(av, 'Customer ' + c + ' (photo)', [0, 0, 0], 17, { parent: bb, shape: { r: 400 } }).span(t - 0.1, 46.2);
+    ph.bake('rx', pitF, t - 0.1, 46.2, 0.05);
+    blurIn(ph, t + 0.05, 17, { d: 0.5, k: 0.3 }); blurIn(ring, t + 0.05, 100, { d: 0.5, k: 0.3 });
+    if (c !== 'Kinshasa') {
+      const lb = img('lbl_' + c.toLowerCase(), c + ' (label)', [0, 128, 0], 72, { parent: bb }).span(t, 46.2);
+      lb.bake('rx', pitF, t, 46.2, 0.05); blurIn(lb, t + 0.15, 80, { d: 0.5, k: 0.9 });
+    }
+  }
+  // 42.56 "new sales opportunities": routes come in from China (east) and each lands an order
+  const ORG = [2150, 420];
+  ['Douala', 'Nairobi', 'Abidjan', 'Kinshasa', 'Lagos'].forEach((c, i) => {
+    const e = AF.cities[c], m = [(ORG[0] + e[0]) / 2, (ORG[1] + e[1]) / 2], dx = e[0] - ORG[0], dy = e[1] - ORG[1], k = 0.22;
+    const ctrl = [m[0] - dy * k, m[1] + dx * k];
+    const pts = []; for (let j = 0; j <= 30; j++) { const u = j / 30; pts.push([(1 - u) * (1 - u) * ORG[0] + 2 * u * (1 - u) * ctrl[0] + u * u * e[0], (1 - u) * (1 - u) * ORG[1] + 2 * u * (1 - u) * ctrl[1] + u * u * e[1]]); }
+    const r = add({ type: 'path', name: 'Route to ' + c, parent: map, pts, closed: false, stroke: RED, sw: 6, trim: 0, pos: [0, 0, -2] }).span(42.4, 46.2);
+    const t = 42.5 + 0.12 * i;
+    r.key('trim', t, 0).key('trim', t + 0.7, 100, 'H');
+    if (i < 3) {
+      const w = cityW(c), bb = billboard('+1 order ' + c, [w[0] + 120, w[1] - 300, w[2]], t + 0.5, 46.2);
+      const ch = img('chip_plus', '+1 order ' + c, [0, 0, 0], 70, { parent: bb }).span(t + 0.5, 46.2);
+      ch.bake('rx', pitF, t + 0.5, 46.2, 0.05);
+      blurIn(ch, t + 0.62, 70, { d: 0.5, k: 0.5 });
+      ch.key('pos', t + 0.62, [0, 40, 0], 'hold').key('pos', t + 1.3, [0, 0, 0], 'O');
+    }
+  });
+  // 43.86 "lower market entry costs": the cost bar shrinks
+  const cbb = billboard('Entry cost', [MAPT[0] + 330, MAPT[1] - 60, MAPT[2] - 600], 43.6, 46.2);
+  const ctx = add({ type: 'text', name: 'Market entry cost', parent: cbb, text: 'Market entry cost', fsize: 40, color: '#0B1B33', just: 'L', font: { bold: true }, pos: [-260, -40, 0] }).span(43.6, 46.2);
+  ctx.bake('rx', pitF, 43.6, 46.2, 0.05); blurIn(ctx, 43.86, 100, { d: 0.5, k: 0.95 });
+  const bar = add({ type: 'rect', name: 'Cost bar', parent: cbb, size: [440, 34], round: 8, fill: RED, anchor: [-220, 0, 0], pos: [-260, 20, 0] }).span(43.6, 46.2);
+  bar.bake('rx', pitF, 43.6, 46.2, 0.05); blurIn(bar, 43.9, 100, { d: 0.45, k: 1 });
+  bar.key('scale', 44.4, [100, 100, 100]).key('scale', 45.05, [28, 100, 100], 'H');
+
+  // ================================================================ 45.3 whip into the one-platform beat (its own comp, plays from 46.07)
+  const onep = add({ type: 'precomp', src: 'onep', name: 'One platform (precomp)', pos: ONEP, dof: false }).span(45.3, T1);
+  onep.key('tr', 45.3, 0, 'hold').key('tr', ONEP0, 0, 'lin').key('tr', T1, T1 - ONEP0, 'lin');
+  onep.key('op', 45.3, 0, 'hold').key('op', 45.6, 100, 'S');
+  onep.key('blur', 45.3, 40, 'hold').key('blur', ONEP0, 0, 'O');
+
+  // ---------------------------------------------------------------- markers (voiceover)
+  [[21.92, 'connects verified Chinese suppliers'], [23.94, 'directly with serious African business buyers'], [26.74, 'through an integrated marketplace'],
+   [29.06, 'making cross-border trade easier'], [31.7, 'Showcase your products'], [33.08, 'receive orders'], [34.08, 'build long-term business relationships'],
+   [36.48, 'without investing in overseas offices, sales teams or distribution networks'], [41.46, 'New customers, new sales opportunities'], [43.86, 'lower market entry costs'],
+   [ONEP0, 'one platform (precomp)']].forEach(m => F.marker(m[0], m[1]));
+  return F.finalise();
+}
+
+module.exports = { build, T0, T1, ONEP0 };
+if (require.main === module) {
+  const F = build(), D = F.toData();
+  fs.writeFileSync(path.join(process.argv[2] || '.', 'scene1.json'), JSON.stringify(D));
+  console.log(D.layers.length, 'layers,', D.layers.reduce((n, L) => n + Object.values(L.props).reduce((m, P) => m + (P.k ? P.k.length : 0), 0), 0), 'keys');
+}

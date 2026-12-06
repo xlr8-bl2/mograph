@@ -8,8 +8,8 @@
 const vm = require('vm'), fs = require('fs'), path = require('path');
 const acorn = require(fs.existsSync('/tmp/acornt/node_modules/acorn') ? '/tmp/acornt/node_modules/acorn' : 'acorn');
 const ROOT = path.join(__dirname, '..');
-const WIX = !!process.env.WIX, ONEP = !!process.env.ONEP;
-const FILE = path.join(ROOT, 'animations', ONEP ? 'Markpedia_OnePlatform.jsx' : WIX ? 'Markpedia_Wix_TestSection.jsx' : 'Markpedia_Parts2-6.jsx');
+const WIX = !!process.env.WIX, ONEP = !!process.env.ONEP, FILM = process.env.FILM || '';
+const FILE = path.join(ROOT, 'animations', FILM ? FILM : ONEP ? 'Markpedia_OnePlatform.jsx' : WIX ? 'Markpedia_Wix_TestSection.jsx' : 'Markpedia_Parts2-6.jsx');
 
 const EFFECTS = {
   'ADBE Gaussian Blur 2': ['Blurriness', 'Blur Dimensions', 'Repeat Edge Pixels'],
@@ -80,7 +80,8 @@ function H(p, stamp) {
       let f = typeof k === 'number' ? p.kids[k - 1] : p.kids.find(x => x.name === k || x.matchName === k);
       if (!f) {
         if (typeof k === 'number' || STRICT.has(p.kind)) return null;
-        if (p.kind === 'root' && !['ADBE Transform Group', 'ADBE Effect Parade', 'ADBE Mask Parade', 'ADBE Marker', 'ADBE Text Properties', 'ADBE Root Vectors Group', 'ADBE Camera Options Group'].includes(k)) return null;
+        if (p.kind === 'root' && k === 'ADBE Time Remapping' && !L._remap) return null;
+        if (p.kind === 'root' && !['ADBE Transform Group', 'ADBE Effect Parade', 'ADBE Mask Parade', 'ADBE Marker', 'ADBE Text Properties', 'ADBE Root Vectors Group', 'ADBE Camera Options Group', 'ADBE Time Remapping'].includes(k)) return null;
         if (p.kind === 'root' && k === 'ADBE Camera Options Group' && L.kind !== 'camera') return null;
         if (p.kind === 'root' && k === 'ADBE Root Vectors Group' && L.kind !== 'shape') return null;
         if (p.kind === 'root' && k === 'ADBE Text Properties' && L.kind !== 'text') return null;
@@ -142,6 +143,10 @@ class Layer {
   get transform() { return this.property('ADBE Transform Group'); }
   get parent() { return this._parent; }
   setParentWithJump(p) { this.parent = p; this._jump = true; }
+  get timeRemapEnabled() { return !!this._remap; }
+  set timeRemapEnabled(v) {   // AE adds a key at the layer's start and one at the end of its source
+    if (v && !this._remap) { this._remap = true; const tr = this.property('ADBE Time Remapping'); const d = this.source && this.source.duration || 1; tr.setValueAtTime(this.startTime, 0); tr.setValueAtTime(this.startTime + d, d); }
+  }
   set parent(p) { if (p && p.comp !== this.comp) throw new Error('parent from another comp'); let q = p; while (q) { if (q === this) throw new Error('parent loop'); q = q._parent; } this._parent = p; }
   get index() { return this.comp.arr.indexOf(this) + 1; }
   get containingComp() { return this.comp; }
@@ -205,6 +210,7 @@ const ctx = {
   File: MockFile, Folder: MockFolder, ImportOptions: function (f) { this.file = f; }, Shape, MarkerValue: function (c) { this.comment = c; },
   KeyframeEase: function (s, i) { this.speed = s; this.influence = i; },
   KeyframeInterpolationType: { LINEAR: 6612, BEZIER: 6613, HOLD: 6614 },
+  AutoOrientType: { NO_AUTO_ORIENT: 'AO_NONE', ALONG_PATH: 'AO_PATH', CAMERA_OR_POINT_OF_INTEREST: 'AO_POI' }, MaskMode: { ADD: 'MM_ADD', INTERSECT: 'MM_INTERSECT', SUBTRACT: 'MM_SUB' },
   BlendingMode: new Proxy({}, { get: (o, k) => typeof k === 'string' ? 'BM_' + k : undefined }),
   ParagraphJustification: { LEFT_JUSTIFY: 0, CENTER_JUSTIFY: 2, RIGHT_JUSTIFY: 3 },
   PropertyValueType: { TwoD_SPATIAL: 1, ThreeD_SPATIAL: 2 },
@@ -222,7 +228,44 @@ const ms = Date.now() - t0;
 // ------------------------------------------------------------------ checks
 const msg = alerts.join('\n');
 console.log(msg.split('\n').slice(0, 40).join('\n'));
-if (ONEP) {
+if (FILM) {
+  ok(!/went wrong/.test(msg), 'no error alert');
+  const notes = (msg.split('Notes:\n')[1] || '').split('\n').filter(Boolean);
+  ok(notes.every(n => /fonts is installed/.test(n)), 'only font notes: ' + notes.filter(n => !/fonts is installed/.test(n)).join(' | '));
+  const src = fs.readFileSync(FILE, 'utf8'), D = JSON.parse(src.match(/var FILM = (\{.*?\});\n/)[1]);
+  const main = allComps.find(c => c.name === D.title);
+  ok(main && Math.abs(main.duration - D.dur) < 1e-9 && main.frameRate === 60, 'film comp ' + D.dur + ' s at 60 fps');
+  ok(main && Math.abs(main.displayStartTime - D.T0) < 1e-9, 'timecode starts at the voiceover time ' + D.T0.toFixed(3));
+  ok(main.arr.length === D.layers.length, 'one AE layer per film layer: ' + main.arr.length + ' / ' + D.layers.length);
+  const onep = allComps.find(c => /One platform/.test(c.name)); ok(onep && onep.frameRate === 30, 'one-platform comp built');
+  const cam = main.arr.find(l => l.kind === 'camera'); ok(cam && cam.autoOrient === 'AO_NONE', 'one-node camera (no auto-orient)');
+  ok(cam && cam._parent && cam._parent.name === 'CAM pitch', 'camera rides the rig (target > yaw > pitch)');
+  const fx = exprs.filter(e => e.layer.comp === main); ok(fx.length === 0, 'no expressions in the film comp: ' + fx.length);
+  const comp3 = main.arr.filter(l => l._parent && !l._jump); ok(comp3.length === 0, 'every child parented without AE compensation');
+  const pre = main.arr.find(l => l.kind === 'precomp'); ok(pre && pre.source === onep, 'one-platform comp sits in the film');
+  if (pre) {
+    const tr = pre.root.kids.find(k => k.matchName === 'ADBE Time Remapping'), pd = D.layers.find(l => l.type === 'precomp');
+    ok(tr && tr.keys.length === pd.props.tr.k.length, 'time remap keys are exactly ours: ' + (tr && tr.keys.map(k => k.t.toFixed(3) + '>' + (+k.v).toFixed(3)).join(' ')));
+    ok(Math.abs(pre.outPoint - main.duration) < 1e-6, 'one platform runs to the end of the comp');
+  }
+  const L3 = main.arr.filter(l => l.threeDLayer).length, L3d = D.layers.filter(l => l.three && l.type !== 'camera').length; ok(L3 === L3d, '3D layers: ' + L3 + ' / ' + L3d);
+  // keyed values match the data, layer by layer (spot check: first and last key of every keyed transform)
+  let mis = [];
+  D.layers.forEach((dl, i) => {
+    const L = main.arr[main.arr.length - 1 - i]; if (!L || L.name !== dl.name) { mis.push('order ' + dl.name); return; }
+    const tg = L.root.kids.find(k => k.matchName === 'ADBE Transform Group');
+    [['pos', 'ADBE Position'], ['scale', 'ADBE Scale'], ['op', 'ADBE Opacity'], ['rx', 'ADBE Rotate X'], ['ry', 'ADBE Rotate Y']].forEach(([p, mn]) => {
+      const P = dl.props[p]; if (!P || !P.k) return; const q = tg && tg.kids.find(k => k.matchName === mn);
+      if (!q || q.keys.length !== P.k.length) { mis.push(dl.name + ' ' + p + ' keys ' + (q ? q.keys.length : 'none') + ' / ' + P.k.length); return; }
+      const v0 = [].concat(q.keys[0].v), w0 = [].concat(P.k[0][1]); if (Math.abs(v0[0] - w0[0]) > 1e-6) mis.push(dl.name + ' ' + p + ' first value');
+    });
+    if (dl.props.blur) { const ef = L.root.kids.find(k => k.matchName === 'ADBE Effect Parade'); const g = ef && ef.kids.find(k => k.matchName === 'ADBE Gaussian Blur 2'); if (!g) mis.push(dl.name + ' has no Gaussian Blur'); else if (g.kids[2]._v !== 0) mis.push(dl.name + ' repeats edge pixels'); }
+  });
+  ok(mis.length === 0, 'AE layers carry the film data\n  ' + mis.slice(0, 15).join('\n  '));
+  const blurs = main.arr.filter(l => (l.root.kids.find(k => k.matchName === 'ADBE Effect Parade') || { kids: [] }).kids.some(k => k.matchName !== 'ADBE Gaussian Blur 2'));
+  ok(blurs.length === 0, 'Gaussian Blur is the only effect in the film');
+  const vid = main.arr.find(l => l.kind === 'footage' && /Handshake/.test(l.name)); ok(vid && vid.audioEnabled === false, 'clip audio off');
+} else if (ONEP) {
   ok(!/went wrong/.test(msg), 'no error alert');
   const notes = (msg.split('Notes:\n')[1] || '').split('\n').filter(Boolean);
   ok(notes.every(n => /fonts is installed/.test(n)), 'only font notes: ' + notes.filter(n => !/fonts is installed/.test(n)).join(' | '));

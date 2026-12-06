@@ -1,0 +1,205 @@
+{
+ "items": {
+  "logo_icon": {
+   "file": "logo_icon.png",
+   "w": 900,
+   "h": 669,
+   "type": "image"
+  },
+  "logo_full": {
+   "file": "logo_full.png",
+   "w": 1700,
+   "h": 356,
+   "type": "image"
+  },
+  "logo_badge": {
+   "file": "logo_badge.png",
+   "w": 480,
+   "h": 480,
+   "type": "image"
+  },
+  "blob_blue": {
+   "file": "blob_blue.png",
+   "w": 1400,
+   "h": 1400,
+   "type": "image"
+  },
+  "blob_pink": {
+   "file": "blob_pink.png",
+   "w": 1400,
+   "h": 1400,
+   "type": "image"
+  },
+  "blob_lilac": {
+   "file": "blob_lilac.png",
+   "w": 1400,
+   "h": 1400,
+   "type": "image"
+  },
+  "shield": {
+   "file": "shield.png",
+   "w": 288,
+   "h": 308,
+   "type": "image"
+  },
+  "chip_verified": {
+   "file": "chip_verified.png",
+   "w": 509,
+   "h": 204,
+   "type": "image"
+  },
+  "chip_cn": {
+   "file": "chip_cn.png",
+   "w": 444,
+   "h": 166,
+   "type": "image"
+  },
+  "chip_cm": {
+   "file": "chip_cm.png",
+   "w": 470,
+   "h": 166,
+   "type": "image"
+  },
+  "chip_need": {
+   "file": "chip_need.png",
+   "w": 693,
+   "h": 201,
+   "type": "image"
+  },
+  "bub_q": {
+   "file": "bub_q.png",
+   "w": 797,
+   "h": 228,
+   "type": "image"
+  },
+  "bub_a": {
+   "file": "bub_a.png",
+   "w": 646,
+   "h": 228,
+   "type": "image"
+  },
+  "chip_repeat": {
+   "file": "chip_repeat.png",
+   "w": 594,
+   "h": 201,
+   "type": "image"
+  },
+  "chip_office": {
+   "file": "chip_office.png",
+   "w": 435,
+   "h": 166,
+   "type": "image"
+  },
+  "chip_team": {
+   "file": "chip_team.png",
+   "w": 345,
+   "h": 166,
+   "type": "image"
+  },
+  "chip_dist": {
+   "file": "chip_dist.png",
+   "w": 522,
+   "h": 166,
+   "type": "image"
+  },
+  "chip_plus": {
+   "file": "chip_plus.png",
+   "w": 299,
+   "h": 189,
+   "type": "image"
+  },
+  "map_africa": {
+   "file": "map_africa.png",
+   "w": 2000,
+   "h": 2120,
+   "type": "image"
+  },
+  "pin": {
+   "file": "pin.png",
+   "w": 120,
+   "h": 120,
+   "type": "image"
+  },
+  "lbl_douala": {
+   "file": "lbl_douala.png",
+   "w": 228,
+   "h": 159,
+   "type": "image"
+  },
+  "lbl_lagos": {
+   "file": "lbl_lagos.png",
+   "w": 214,
+   "h": 159,
+   "type": "image"
+  },
+  "lbl_abidjan": {
+   "file": "lbl_abidjan.png",
+   "w": 240,
+   "h": 159,
+   "type": "image"
+  },
+  "lbl_kinshasa": {
+   "file": "lbl_kinshasa.png",
+   "w": 265,
+   "h": 159,
+   "type": "image"
+  },
+  "lbl_accra": {
+   "file": "lbl_accra.png",
+   "w": 212,
+   "h": 159,
+   "type": "image"
+  },
+  "lbl_nairobi": {
+   "file": "lbl_nairobi.png",
+   "w": 232,
+   "h": 159,
+   "type": "image"
+  },
+  "lbl_dakar": {
+   "file": "lbl_dakar.png",
+   "w": 212,
+   "h": 159,
+   "type": "image"
+  }
+ },
+ "africa": {
+  "d": "M409.5,171.2 L507.9,189.4 L637.4,145.2 L823.9,134.8 L847.2,186.8 L826.5,228.4 L953.4,262.2 L1051.8,314.2 L1080.3,267.4 L1158.0,254.4 L1334.1,290.8 L1396.3,288.2 L1404.1,324.6 L1440.3,410.4 L1481.8,480.6 L1523.2,592.4 L1559.5,644.4 L1588.0,709.4 L1639.8,753.6 L1681.2,792.6 L1714.9,831.6 L1790.0,813.4 L1885.8,792.6 L1883.2,831.6 L1865.1,894.0 L1818.5,966.8 L1753.7,1042.2 L1689.0,1102.0 L1637.2,1146.2 L1588.0,1208.6 L1567.2,1268.4 L1580.2,1323.0 L1608.7,1377.6 L1611.3,1481.6 L1575.0,1538.8 L1512.8,1585.6 L1474.0,1655.8 L1479.2,1728.6 L1404.1,1775.4 L1409.2,1845.6 L1362.6,1879.4 L1292.7,1949.6 L1222.7,1983.4 L1145.0,1983.4 L1077.7,2006.8 L1036.3,1988.6 L1023.3,1944.4 L987.0,1845.6 L953.4,1796.2 L935.2,1697.4 L906.8,1645.4 L865.3,1559.6 L865.3,1512.8 L911.9,1421.8 L901.6,1330.8 L875.7,1258.0 L847.2,1203.4 L800.6,1130.6 L805.7,1076.0 L813.5,1021.4 L808.3,998.0 L779.8,982.4 L715.1,990.2 L676.2,940.8 L629.6,938.2 L559.7,956.4 L507.9,977.2 L456.1,966.8 L365.4,987.6 L318.8,961.6 L264.4,922.6 L217.8,883.6 L181.5,836.8 L127.1,779.6 L109.0,719.8 L132.3,680.8 L142.7,621.0 L119.4,556.0 L153.0,491.0 L184.1,423.4 L220.4,381.8 L264.4,371.4 L305.9,332.4 L311.0,296.0 L362.8,228.4 Z M1836.6,1414.0 L1865.1,1505.0 L1844.4,1544.0 L1779.6,1749.4 L1730.4,1767.6 L1689.0,1707.8 L1681.2,1658.4 L1709.7,1596.0 L1699.3,1538.8 L1758.9,1510.2 L1802.9,1453.0 Z",
+  "bbox": [
+   109.0034620267428,
+   134.79999999999995,
+   1885.81632554318,
+   2006.8
+  ],
+  "cities": {
+   "Douala": [
+    810.9,
+    996.7
+   ],
+   "Lagos": [
+    647.7,
+    934.3
+   ],
+   "Abidjan": [
+    456.1,
+    962.9
+   ],
+   "Kinshasa": [
+    956,
+    1213.8
+   ],
+   "Accra": [
+    554.5,
+    956.4
+   ],
+   "Nairobi": [
+    1512.8,
+    1135.8
+   ],
+   "Dakar": [
+    109,
+    719.8
+   ]
+  }
+ }
+}

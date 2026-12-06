@@ -1,0 +1,164 @@
+{
+ "c_factory": {
+  "file": "c_factory.jpg",
+  "w": 800,
+  "h": 800,
+  "type": "image"
+ },
+ "c_qc": {
+  "file": "c_qc.jpg",
+  "w": 800,
+  "h": 800,
+  "type": "image"
+ },
+ "c_supplier": {
+  "file": "c_supplier.jpg",
+  "w": 800,
+  "h": 800,
+  "type": "image"
+ },
+ "c_shenzhen": {
+  "file": "c_shenzhen.jpg",
+  "w": 800,
+  "h": 800,
+  "type": "image"
+ },
+ "c_buyer": {
+  "file": "c_buyer.jpg",
+  "w": 800,
+  "h": 800,
+  "type": "image"
+ },
+ "c_woman": {
+  "file": "c_woman.jpg",
+  "w": 800,
+  "h": 800,
+  "type": "image"
+ },
+ "c_shoppers": {
+  "file": "c_shoppers.jpg",
+  "w": 800,
+  "h": 800,
+  "type": "image"
+ },
+ "c_lagos": {
+  "file": "c_lagos.jpg",
+  "w": 800,
+  "h": 800,
+  "type": "image"
+ },
+ "ui_home": {
+  "file": "ui_home.jpg",
+  "w": 3200,
+  "h": 1800,
+  "type": "image"
+ },
+ "ui_home_hero": {
+  "file": "ui_home_hero.png",
+  "w": 1874,
+  "h": 720,
+  "type": "image"
+ },
+ "ui_store": {
+  "file": "ui_store.jpg",
+  "w": 3200,
+  "h": 1800,
+  "type": "image"
+ },
+ "ui_store_products": {
+  "file": "ui_store_products.jpg",
+  "w": 1920,
+  "h": 1080,
+  "type": "image"
+ },
+ "ui_card0": {
+  "file": "ui_card0.png",
+  "w": 432,
+  "h": 952,
+  "type": "image"
+ },
+ "ui_card1": {
+  "file": "ui_card1.png",
+  "w": 432,
+  "h": 952,
+  "type": "image"
+ },
+ "ui_card2": {
+  "file": "ui_card2.png",
+  "w": 432,
+  "h": 952,
+  "type": "image"
+ },
+ "ui_card3": {
+  "file": "ui_card3.png",
+  "w": 432,
+  "h": 952,
+  "type": "image"
+ },
+ "ui_notif0": {
+  "file": "ui_notif0.png",
+  "w": 724,
+  "h": 172,
+  "type": "image"
+ },
+ "ui_notif1": {
+  "file": "ui_notif1.png",
+  "w": 724,
+  "h": 172,
+  "type": "image"
+ },
+ "ui_notif2": {
+  "file": "ui_notif2.png",
+  "w": 724,
+  "h": 172,
+  "type": "image"
+ },
+ "ui_notif_msg": {
+  "file": "ui_notif_msg.png",
+  "w": 724,
+  "h": 172,
+  "type": "image"
+ },
+ "ui_notif_cust": {
+  "file": "ui_notif_cust.png",
+  "w": 724,
+  "h": 172,
+  "type": "image"
+ },
+ "ph_meeting": {
+  "file": "ph_meeting.jpg",
+  "w": 1560,
+  "h": 1183,
+  "type": "image"
+ },
+ "ph_office": {
+  "file": "ph_office.jpg",
+  "w": 1400,
+  "h": 788,
+  "type": "image"
+ },
+ "ph_team": {
+  "file": "ph_team.jpg",
+  "w": 1280,
+  "h": 720,
+  "type": "image"
+ },
+ "ph_warehouse": {
+  "file": "ph_warehouse.jpg",
+  "w": 576,
+  "h": 780,
+  "type": "image"
+ },
+ "ph_truck": {
+  "file": "ph_truck.jpg",
+  "w": 552,
+  "h": 648,
+  "type": "image"
+ },
+ "ph_port": {
+  "file": "ph_port.jpg",
+  "w": 1400,
+  "h": 788,
+  "type": "image"
+ }
+}
