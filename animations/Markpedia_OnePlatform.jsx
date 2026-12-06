@@ -366,6 +366,15 @@
     function rectP(L, mn) { return vroot(L).property("box").property("ADBE Vectors Group").property("rect").property(mn); }
     function fillP(L) { return vroot(L).property("box").property("ADBE Vectors Group").property("fill").property("ADBE Vector Fill Color"); }
     function shapeBox(comp, name, w, h, r, hexc) { var L = SL(comp, name), gi = addGroup(L, "box"), ii; rect(L, gi, w, h, r); ii = fillItem(L, gi, hexc); I(L, gi, ii).name = "fill"; return L; }
+    // parent WITHOUT AE's compensation: plain "layer.parent = x" bakes the parent's current rotation/scale
+    // into the child (inverse), which scaled the dashboard texts 355% and counter-rotated the cards.
+    function pj(c, p) {
+        if (typeof c.setParentWithJump === "function") { c.setParentWithJump(p); return; }
+        c.parent = p;
+        var t = c.property("ADBE Transform Group"), mns = ["ADBE Rotate X", "ADBE Rotate Y", "ADBE Rotate Z", "ADBE Orientation"], k;
+        for (k = 0; k < mns.length; k++) { try { if (t.property(mns[k]).numKeys === 0) t.property(mns[k]).setValue(mns[k] === "ADBE Orientation" ? [0, 0, 0] : 0); } catch (e) { } }
+        try { if (t.property("ADBE Scale").numKeys === 0) t.property("ADBE Scale").setValue([100, 100, 100]); } catch (e2) { }
+    }
     function three(L) { L.threeDLayer = true; return L; }
     function slider(L, name, v) { var i = fxAdd(L, "ADBE Slider Control"); fx(L, i).name = name; fset(L, i, ["Slider", "ADBE Slider Control-0001"], v); return i; }
     function dofExpr(ref) { return "var z = -" + ref + ".transform.position[2]; var d = thisComp.layer(\"CTRL\").effect(\"DOF\")(\"Slider\"); z > 8 ? 0 : d / " + D.K + ";"; }
@@ -419,18 +428,18 @@
             bg = nul(comp, "BG (parallax: half the camera push)");
             P(bg).expression = "[960 - 3 * time, 540 - 1.5 * time];";
             S(bg).expression = "var s = thisComp.layer(\"CAM\").transform.scale[0]; var v = 100 + (s - 100) * 0.45; [v, v];";
-            L = glow(comp, "BG glow periwinkle (sweeps the top edge)", "BAC6F0", 820, 660, 0, 0, 170, 95); parentTo(L, bg);
+            L = glow(comp, "BG glow periwinkle (sweeps the top edge)", "BAC6F0", 760, 600, 0, 0, 300, 90); pj(L, bg);
             P(L).expression = "[130 + 130 * time - 960, -70 + 10 * time - 540];";
-            L = glow(comp, "BG glow lilac (bottom right)", "E5DCFA", 760, 600, 0, 0, 170, 90); parentTo(L, bg);
+            L = glow(comp, "BG glow lilac (bottom right)", "E5DCFA", 700, 540, 0, 0, 300, 85); pj(L, bg);
             P(L).expression = "[1800 - 60 * time - 960, 960 - 20 * time - 540];";
-            var halo = nul(comp, "Halo (centred on the orbit)"); parentTo(halo, bg); P(halo).setValue([0, -20]);
+            var halo = nul(comp, "Halo (centred on the orbit)"); pj(halo, bg); P(halo).setValue([0, -20]);
             KE(S(halo), 4.9, [100, 100], 6.0, [80, 80], D.EZ.HOUSE);
             S(halo).expression = "var k = 1 + 0.012 * time; [value[0] * k, value[1] * k];";
-            L = SL(comp, "Halo ring"); gi = addGroup(L, "ring"); ellItem(L, gi, 1074, 1074); strokeItem(L, gi, "BECEF0", 300); O(L).setValue(95); blur(L, 75); parentTo(L, halo); P(L).setValue([0, 0]);
-            var piv = nul(comp, "Halo crescent pivot (turns to the topic)"); parentTo(piv, halo); P(piv).setValue([0, 0]);
+            L = SL(comp, "Halo ring"); gi = addGroup(L, "ring"); ellItem(L, gi, 1074, 1074); strokeItem(L, gi, "BECEF0", 210); O(L).setValue(75); blur(L, 200); pj(L, halo); P(L).setValue([0, 0]);
+            var piv = nul(comp, "Halo crescent pivot (turns to the topic)"); pj(piv, halo); P(piv).setValue([0, 0]);
             K(R(piv), [[1.7, 45, null, 75], [2.7, 180, 90, 75], [3.25, 180, 75, 75], [4.25, 380, 90, 75], [4.75, 380, 75, 75], [5.8, 540, 90, null]]);
             R(piv).expression = "value + 7 * time;";
-            L = glow(comp, "Halo crescent (warm)", "F0B2BE", 440, 760, 0, 0, 80, 95); parentTo(L, piv); P(L).setValue([390, 0]);
+            L = glow(comp, "Halo crescent (warm)", "F0B2BE", 300, 560, 0, 0, 240, 75); pj(L, piv); P(L).setValue([390, 0]);
 
             // ======== camera rig: constant push + slow pan, push-in on "one platform"
             cam = nul(comp, "CAM");
@@ -449,7 +458,7 @@
             ii = trimItem(L, gi);
             I(L, gi, ii).property("ADBE Vector Trim Offset").setValue(-90);          // start drawing at 9 o'clock
             KE(I(L, gi, ii).property("ADBE Vector Trim End"), 2.0, 0, 3.9, 100, D.EZ.HOUSE);
-            parentTo(L, cam); P(L).setValue([0, -40]);
+            pj(L, cam); P(L).setValue([0, -40]);
             R(L).expression = "2 * time;";
             KE(S(L), 4.9, [100, 100], 6.0, [75, 75], D.EZ.HOUSE); KE(O(L), 5.2, 100, 6.0, 0, D.EZ.HOUSE);
 
@@ -460,7 +469,7 @@
             c.property("ADBE Camera Options Group").property("ADBE Camera Zoom").setValue(D.PERSP);
 
             // ======== dashboard plane: arrives tilted (house 75/90), keeps a slow turn
-            dash = three(nul(comp, "DASH plane")); parentTo(dash, cam);
+            dash = three(nul(comp, "DASH plane")); pj(dash, cam);
             K(P(dash), [[0, [0, -26.25 + 260, 0], null, 75], [1.2, [0, -26.25, 0], 90, null]]);
             P(dash).expression = "value + [-5 * time, 0, 0];";
             KE(tr(dash, "ADBE Rotate X"), 0, -34, 1.2, -14, D.EZ.HOUSE); tr(dash, "ADBE Rotate X").expression = "value + 0.35 * time;";
@@ -468,7 +477,7 @@
             KE(R(dash), 0, 6, 1.2, 2, D.EZ.HOUSE);
 
             // base: the page with empty wells; it unfolds out of the sidebar
-            base = three(comp.layers.add(items.base)); base.name = "Dashboard base (empty wells)"; parentTo(base, dash);
+            base = three(comp.layers.add(items.base)); base.name = "Dashboard base (empty wells)"; pj(base, dash);
             P(base).setValue([0, 0, 2]); S(base).setValue([D.K * 100, D.K * 100, 100]);
             K(O(base), [[0, 0, 0, 0], [0.3, 100, 0, 0]]);
             m = base.property("ADBE Mask Parade").addProperty("ADBE Mask Atom"); m = base.property("ADBE Mask Parade").property(1);
@@ -480,8 +489,8 @@
                 card = D.CARDS[i]; b = card.box; n = card.n;
                 x = (b[0] + b[2] / 2) * D.K - D.OX; y = (b[1] + b[3] / 2) * D.K - D.OY;
                 // its shadow lies on the plane and spreads as the card lifts
-                sh = three(shapeBox(comp, n + " shadow", b[2] * D.K, b[3] * D.K, 8, "00244B")); parentTo(sh, dash);
-                lay = three(comp.layers.add(items[n])); lay.name = n; parentTo(lay, dash); lay.motionBlur = true;
+                sh = three(shapeBox(comp, n + " shadow", b[2] * D.K, b[3] * D.K, 8, "00244B")); pj(sh, dash);
+                lay = three(comp.layers.add(items[n])); lay.name = n; pj(lay, dash); lay.motionBlur = true;
                 S(lay).setValue([D.K * 100, D.K * 100, 100]);
                 K(S(lay), [[card.t0, [0.92 * D.K * 100, 0.25 * D.K * 100, 100], null, D.EZ.LAND[0]], [card.t0 + 0.6, [D.K * 100, D.K * 100, 100], D.EZ.LAND[1], null]]);
                 K(O(lay), [[card.t0, 0, 0, 0], [card.t0 + 0.1, 100, 0, 0]]);
@@ -500,7 +509,7 @@
             for (i = 0; i < D.LJ.bars.length; i++) {
                 b = D.LJ.bars[i];
                 L = three(SL(comp, "bar " + (i + 1))); gi = addGroup(L, "bar"); rectItem(L, gi, b[2], b[3], 0, 0, -b[3] / 2); fillItem(L, gi, D.LJ.bar_colour.replace("#", ""));
-                parentTo(L, DASHF.chart); P(L).setValue([b[0] - D.LJ.chart[0] + b[2] / 2, b[1] + b[3] - D.LJ.chart[1], -1]);
+                pj(L, DASHF.chart); P(L).setValue([b[0] - D.LJ.chart[0] + b[2] / 2, b[1] + b[3] - D.LJ.chart[1], -1]);
                 rows = [[0.85 + i * 0.1, [100, 0, 100], null, D.EZ.LAND[0]], [1.55 + i * 0.1, [100, 100, 100], D.EZ.LAND[1], null]];
                 if (i === 6) { rows[1][3] = D.EZ.LAND[0]; rows.push([2.3, [100, 100, 100], D.EZ.LAND[1], D.EZ.LAND[0]]); rows.push([2.9, [100, 112.7, 100], D.EZ.LAND[1], null]); }
                 K(S(L), rows);
@@ -508,54 +517,54 @@
             }
             // Net Profit ticks to $20,774 after the click
             b = D.LJ.net_value;
-            L = three(TXT(comp, "0", { size: 15 / D.K, color: "0B1B33", font: UI_BOLD, name: "Net Profit value" })); parentTo(L, DASHF.kpi1);
+            L = three(TXT(comp, "0", { size: 15 / D.K, color: "0B1B33", font: UI_BOLD, name: "Net Profit value" })); pj(L, DASHF.kpi1);
             P(L).setValue([b[0] - D.LJ.kpi1[0] + 16, b[1] - D.LJ.kpi1[1] + 12 + 15 / D.K * 0.78, -1]);
             for (i = 0; i < D.BK.net.length; i++) setText(L, D.BK.net[i][0], D.BK.net[i][1]);
             j = blur(L, 0); blurProp(L, j).expression = dofExpr("thisLayer.parent");
             // payout: balance ticks, the line draws with the value tag riding its head
-            L = three(TXT(comp, "Available", { size: 7 / D.K, color: "7C8AA5", font: UI_FONT, name: "Payout label" })); parentTo(L, DASHF.payout); P(L).setValue([9 / D.K, (38 + 7) / D.K, -1]);
-            L = three(TXT(comp, "$143,680", { size: 16 / D.K, color: "0B1B33", font: UI_BOLD, name: "Payout balance" })); parentTo(L, DASHF.payout); P(L).setValue([9 / D.K, (47 + 14) / D.K, -1]);
+            L = three(TXT(comp, "Available", { size: 7 / D.K, color: "7C8AA5", font: UI_FONT, name: "Payout label" })); pj(L, DASHF.payout); P(L).setValue([9 / D.K, (38 + 7) / D.K, -1]);
+            L = three(TXT(comp, "$143,680", { size: 16 / D.K, color: "0B1B33", font: UI_BOLD, name: "Payout balance" })); pj(L, DASHF.payout); P(L).setValue([9 / D.K, (47 + 14) / D.K, -1]);
             for (i = 0; i < D.BK.bal.length; i++) setText(L, D.BK.bal[i][0], D.BK.bal[i][1]);
             L = three(SL(comp, "Payout area")); gi = addGroup(L, "area"); rows = D.PTS.concat([[D.PTS[D.PTS.length - 1][0], (80 + 108) / D.K], [D.PTS[0][0], (80 + 108) / D.K]]);
-            pathItem(L, gi, rows, true); fillItem(L, gi, "C8102E", 18); parentTo(L, DASHF.payout); P(L).setValue([0, 0, -0.5]);
+            pathItem(L, gi, rows, true); fillItem(L, gi, "C8102E", 18); pj(L, DASHF.payout); P(L).setValue([0, 0, -0.5]);
             m = L.property("ADBE Mask Parade").addProperty("ADBE Mask Atom"); m = L.property("ADBE Mask Parade").property(1);
             rows = []; for (i = 0; i < D.BK.payMaskX.length; i++) { x = D.BK.payMaskX[i][1]; rows.push([D.BK.payMaskX[i][0], rrShape(x / 2, 1000, Math.max(1, x), 2000, 0), 0, 0]); }
             K(m.property("ADBE Mask Shape"), rows);
             L = three(SL(comp, "Payout line")); gi = addGroup(L, "line"); pathItem(L, gi, D.PTS, false); strokeItem(L, gi, "C8102E", 2.2 / D.K, true);
-            ii = trimItem(L, gi); KB(I(L, gi, ii).property("ADBE Vector Trim End"), D.BK.payTrim); parentTo(L, DASHF.payout); P(L).setValue([0, 0, -1]);
+            ii = trimItem(L, gi); KB(I(L, gi, ii).property("ADBE Vector Trim End"), D.BK.payTrim); pj(L, DASHF.payout); P(L).setValue([0, 0, -1]);
             L = three(SL(comp, "Payout line head")); gi = addGroup(L, "dot"); ellItem(L, gi, 6.8 / D.K, 6.8 / D.K); strokeItem(L, gi, "C8102E", 2 / D.K); fillItem(L, gi, "FFFFFF");
-            parentTo(L, DASHF.payout); rows = []; for (i = 0; i < D.BK.payHead.length; i++) rows.push([D.BK.payHead[i][0], [D.BK.payHead[i][1][0], D.BK.payHead[i][1][1], -1.5]]); KB(P(L), rows);
+            pj(L, DASHF.payout); rows = []; for (i = 0; i < D.BK.payHead.length; i++) rows.push([D.BK.payHead[i][0], [D.BK.payHead[i][1][0], D.BK.payHead[i][1][1], -1.5]]); KB(P(L), rows);
             K(O(L), [[5.05, 0, 0, 0], [5.1, 100, 0, 0]]);
-            tag = three(shapeBox(comp, "Payout value tag", 48 / D.K, 14 / D.K, 4 / D.K, "00244B")); parentTo(tag, DASHF.payout);
+            tag = three(shapeBox(comp, "Payout value tag", 48 / D.K, 14 / D.K, 4 / D.K, "00244B")); pj(tag, DASHF.payout);
             rows = []; for (i = 0; i < D.BK.payTag.length; i++) rows.push([D.BK.payTag[i][0], [D.BK.payTag[i][1][0] + 24 / D.K, D.BK.payTag[i][1][1] + 7 / D.K, -2]]); KB(P(tag), rows);
             K(O(tag), [[5.05, 0, 0, 0], [5.1, 100, 0, 0]]);
-            L = three(TXT(comp, "+$20,774", { size: 7 / D.K, color: "FFFFFF", just: "C", font: UI_BOLD, name: "Payout value tag text" })); parentTo(L, tag); P(L).setValue([0, 2.6 / D.K, -0.5]);
+            L = three(TXT(comp, "+$20,774", { size: 7 / D.K, color: "FFFFFF", just: "C", font: UI_BOLD, name: "Payout value tag text" })); pj(L, tag); P(L).setValue([0, 2.6 / D.K, -0.5]);
             // sidebar rows that light up as a badge becomes them
             for (n in D.ROWS) {
-                L = three(shapeBox(comp, "Sidebar glow: " + n, 430 * D.K, 80 * D.K, 6, "C8102E")); parentTo(L, dash);
+                L = three(shapeBox(comp, "Sidebar glow: " + n, 430 * D.K, 80 * D.K, 6, "C8102E")); pj(L, dash);
                 P(L).setValue([(36 + 215) * D.K - D.OX, D.ROWS[n] * D.K - D.OY, -0.5]); L.blendingMode = BlendingMode.SCREEN;
                 KB(O(L), D.BK.glow[n]);
             }
 
             // ======== hero order row: the Total Orders card's shape stretches out into it
-            sh = shapeBox(comp, "Hero row shadow", 100, 100, 18, "00244B"); parentTo(sh, cam);
-            hero = shapeBox(comp, "Hero row (morph)", 100, 100, 8, "FFFFFF"); parentTo(hero, cam); hero.motionBlur = true;
+            sh = shapeBox(comp, "Hero row shadow", 100, 100, 18, "00244B"); pj(sh, cam);
+            hero = shapeBox(comp, "Hero row (morph)", 100, 100, 8, "FFFFFF"); pj(hero, cam); hero.motionBlur = true;
             KB(P(hero), D.BK.heroPos); KB(rectP(hero, "ADBE Vector Rect Size"), D.BK.heroSize); KB(rectP(hero, "ADBE Vector Rect Roundness"), D.BK.heroRound);
             K(O(hero), [[D.BK.heroPos[0][0] - 1 / D.FPS, 0, 0, 0, true], [D.BK.heroPos[0][0], 100, 0, 0, true]]);
             ref = "thisComp.layer(\"Hero row (morph)\")";
             P(sh).expression = ref + ".transform.position + [0, 20];";
             vroot(sh).property("box").property("ADBE Vectors Group").property("rect").property("ADBE Vector Rect Size").expression = ref + ".content(\"box\").content(\"rect\").size;";
             O(sh).expression = ref + ".transform.opacity * 0.22;"; blur(sh, 40);
-            heroK = comp.layers.add(items.kpi2); heroK.name = "Hero row: Total Orders card (fades out)"; parentTo(heroK, hero); heroK.motionBlur = true;
+            heroK = comp.layers.add(items.kpi2); heroK.name = "Hero row: Total Orders card (fades out)"; pj(heroK, hero); heroK.motionBlur = true;
             P(heroK).setValue([0, 0]); KB(S(heroK), D.BK.heroKScale); KB(O(heroK), D.BK.heroKOp);
-            heroC = comp.layers.add(heroRowComp(MK.folder)); heroC.name = "Hero row: content (fades in)"; parentTo(heroC, hero); heroC.motionBlur = true;
+            heroC = comp.layers.add(heroRowComp(MK.folder)); heroC.name = "Hero row: content (fades in)"; pj(heroC, hero); heroC.motionBlur = true;
             A(heroC).setValue([0, 0]); KB(P(heroC), D.BK.heroCPos); KB(S(heroC), D.BK.heroCScale); KB(O(heroC), D.BK.heroCOp);
 
             // ======== badges: budded from the Paid pill / the out-of-stock alert, ride the orbit, become their sidebar row
             for (i = 0; i < D.BADGES.length; i++) {
                 n = D.BADGES[i].id; d = D.BK.badges[n];
-                sh = shapeBox(comp, n + " shadow", 100, 100, 50, "00244B"); parentTo(sh, cam);
-                L = shapeBox(comp, n + " " + D.BADGES[i].art + " (morph)", 100, 100, 10, "FFFFFF"); parentTo(L, cam); L.motionBlur = true;
+                sh = shapeBox(comp, n + " shadow", 100, 100, 50, "00244B"); pj(sh, cam);
+                L = shapeBox(comp, n + " " + D.BADGES[i].art + " (morph)", 100, 100, 10, "FFFFFF"); pj(L, cam); L.motionBlur = true;
                 KB(P(L), d.pos); KB(rectP(L, "ADBE Vector Rect Size"), d.size); KB(rectP(L, "ADBE Vector Rect Roundness"), d.round); KB(fillP(L), d.col);
                 rows = [[d.t0 - 1 / D.FPS, 0, 0, 0, true]]; for (j = 0; j < d.op.length; j++) rows.push([d.op[j][0], d.op[j][1], 0, 0]); K(O(L), rows);
                 ref = "thisComp.layer(\"" + L.name + "\")";
@@ -566,13 +575,13 @@
                 rows = [[d.t0 - 1 / D.FPS, 0, 0, 0, true]]; for (j = 0; j < d.shOp.length; j++) rows.push([d.shOp[j][0], d.shOp[j][1], 0, 0]); K(O(sh), rows);
                 j = blur(sh, 14); KB(blurProp(sh, j), d.shB);
                 if (ART[n]) {
-                    art = comp.layers.add(ART[n]); art.name = n + " art"; parentTo(art, L); P(art).setValue([0, 0]); art.motionBlur = true;
+                    art = comp.layers.add(ART[n]); art.name = n + " art"; pj(art, L); P(art).setValue([0, 0]); art.motionBlur = true;
                     rows = []; for (j = 0; j < d.ioSc.length; j++) rows.push([d.ioSc[j][0], [d.ioSc[j][1][0] * 100 / 3, d.ioSc[j][1][1] * 100 / 3]]); KB(S(art), rows);
                     KB(O(art), d.io);
                 }
                 if (n === "b1") {
                     c = SL(comp, "b1 notification dot"); gi = addGroup(c, "dot"); ellItem(c, gi, 20, 20); strokeItem(c, gi, "FFFFFF", 3); fillItem(c, gi, "E5243B");
-                    parentTo(c, L); P(c).expression = "var s = parent.content(\"box\").content(\"rect\").size; [s[0] * 0.35, -s[1] * 0.35];";
+                    pj(c, L); P(c).expression = "var s = parent.content(\"box\").content(\"rect\").size; [s[0] * 0.35, -s[1] * 0.35];";
                     KB(O(c), d.io);
                 }
             }

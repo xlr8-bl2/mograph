@@ -141,6 +141,7 @@ class Layer {
   property(n) { return H(this.root, this.gen).property(n); }
   get transform() { return this.property('ADBE Transform Group'); }
   get parent() { return this._parent; }
+  setParentWithJump(p) { this.parent = p; this._jump = true; }
   set parent(p) { if (p && p.comp !== this.comp) throw new Error('parent from another comp'); let q = p; while (q) { if (q === this) throw new Error('parent loop'); q = q._parent; } this._parent = p; }
   get index() { return this.comp.arr.indexOf(this) + 1; }
   get containingComp() { return this.comp; }
@@ -231,6 +232,7 @@ if (ONEP) {
   ['CAM', 'CTRL', 'DASH plane', 'Camera (perspective 2600)', 'Dashboard base (empty wells)', 'kpi2', 'alert1', 'bar 7', 'Hero row (morph)', 'Hero row: content (fades in)',
    'b1 wechatpay (morph)', 'b5 parcel (morph)', 'Sidebar glow: payment', 'Cursor (anchor at the tip)', 'Orbit guide', 'Halo ring', 'Payout line'].forEach(n => ok(main.arr.some(l => l.name === n), 'layer ' + n));
   const L3 = main.arr.filter(l => l.threeDLayer).length; ok(L3 >= 40, '3D layers: ' + L3);
+  const comp3 = main.arr.filter(l => l._parent && !l._jump); ok(comp3.length === 0, 'every child parented without AE compensation (setParentWithJump): ' + comp3.slice(0, 3).map(l => l.name).join(', '));
   const kp = main.arr.find(l => l.name === 'kpi2'); ok(kp && kp._parent && kp._parent.name === 'DASH plane', 'cards ride the DASH plane');
 } else if (WIX) {
   ok(!/went wrong/.test(msg), 'no error alert');
