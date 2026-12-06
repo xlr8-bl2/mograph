@@ -1,0 +1,191 @@
+{
+ "files": {
+  "s2_orders": [
+   1920,
+   1080,
+   "s2_orders.jpg"
+  ],
+  "s2_details": [
+   1920,
+   1080,
+   "s2_details.jpg"
+  ],
+  "s2_payments": [
+   1920,
+   1080,
+   "s2_payments.jpg"
+  ],
+  "s2_chat": [
+   1920,
+   1080,
+   "s2_chat.jpg"
+  ],
+  "s2_notifs": [
+   1920,
+   1080,
+   "s2_notifs.jpg"
+  ],
+  "s2_dash": [
+   1920,
+   1080,
+   "s2_dash.jpg"
+  ],
+  "s2_home": [
+   1920,
+   1080,
+   "s2_home.jpg"
+  ],
+  "s2_reg": [
+   1920,
+   1080,
+   "s2_reg.jpg"
+  ],
+  "s2_paid": [
+   1920,
+   1080,
+   "s2_paid.jpg"
+  ],
+  "s2_bar0": [
+   143,
+   238,
+   "s2_bar0.png"
+  ],
+  "s2_bar1": [
+   143,
+   358,
+   "s2_bar1.png"
+  ],
+  "s2_bar2": [
+   143,
+   298,
+   "s2_bar2.png"
+  ],
+  "s2_bar3": [
+   144,
+   537,
+   "s2_bar3.png"
+  ],
+  "s2_bar4": [
+   144,
+   717,
+   "s2_bar4.png"
+  ],
+  "s2_bar5": [
+   143,
+   477,
+   "s2_bar5.png"
+  ],
+  "s2_bar6": [
+   143,
+   657,
+   "s2_bar6.png"
+  ],
+  "s2_trend": [
+   1802,
+   1090,
+   "s2_trend.png"
+  ],
+  "s2_manu": [
+   660,
+   880,
+   "s2_manu.jpg"
+  ],
+  "s2_whole": [
+   660,
+   880,
+   "s2_whole.jpg"
+  ],
+  "s2_trade": [
+   660,
+   880,
+   "s2_trade.jpg"
+  ],
+  "s2_slot_factory": [
+   800,
+   800,
+   "s2_slot_factory.jpg"
+  ],
+  "s2_slot_warehouse": [
+   800,
+   800,
+   "s2_slot_warehouse.jpg"
+  ],
+  "s2_slot_port": [
+   800,
+   800,
+   "s2_slot_port.jpg"
+  ],
+  "s2_slot_truck": [
+   800,
+   800,
+   "s2_slot_truck.jpg"
+  ],
+  "s2_slot_office": [
+   800,
+   800,
+   "s2_slot_office.jpg"
+  ],
+  "s2_logo_mark": [
+   395,
+   356,
+   "s2_logo_mark.png"
+  ],
+  "s2_logo_word": [
+   1305,
+   356,
+   "s2_logo_word.png"
+  ],
+  "logo_split": [
+   395,
+   457
+  ]
+ },
+ "bars": [
+  [
+   221,
+   675,
+   143,
+   238
+  ],
+  [
+   401,
+   555,
+   143,
+   358
+  ],
+  [
+   581,
+   615,
+   143,
+   298
+  ],
+  [
+   761,
+   376,
+   144,
+   537
+  ],
+  [
+   941,
+   196,
+   144,
+   717
+  ],
+  [
+   1122,
+   436,
+   143,
+   477
+  ],
+  [
+   1302,
+   256,
+   143,
+   657
+  ]
+ ],
+ "trend": [
+  1802,
+  1090
+ ]
+}

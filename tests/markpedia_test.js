@@ -248,7 +248,8 @@ if (FILM) {
   if (pre) {
     const tr = pre.root.kids.find(k => k.matchName === 'ADBE Time Remapping'), pd = D.layers.find(l => l.type === 'precomp');
     ok(tr && tr.keys.length === pd.props.tr.k.length, 'time remap keys are exactly ours: ' + (tr && tr.keys.map(k => k.t.toFixed(3) + '>' + (+k.v).toFixed(3)).join(' ')));
-    ok(Math.abs(pre.outPoint - main.duration) < 1e-6, 'one platform runs to the end of the comp');
+    if (Math.abs(pd.out - D.dur) < 1e-6) ok(Math.abs(pre.outPoint - main.duration) < 1e-6, 'one platform runs to the end of the comp');
+    else ok(Math.abs(pre.outPoint - pd.out) < 1e-6, 'one platform ends where the data says (' + pd.out + ' s)');
   }
   const L3 = main.arr.filter(l => l.threeDLayer).length, L3d = D.layers.filter(l => l.three && l.type !== 'camera').length; ok(L3 === L3d, '3D layers: ' + L3 + ' / ' + L3d);
   // keyed values match the data, layer by layer (spot check: first and last key of every keyed transform)
@@ -273,7 +274,7 @@ if (FILM) {
   ok(mis.length === 0, 'AE layers carry the film data\n  ' + mis.slice(0, 15).join('\n  '));
   const blurs = main.arr.filter(l => (l.root.kids.find(k => k.matchName === 'ADBE Effect Parade') || { kids: [] }).kids.some(k => k.matchName !== 'ADBE Gaussian Blur 2'));
   ok(blurs.length === 0, 'Gaussian Blur is the only effect in the film');
-  const vid = main.arr.find(l => l.kind === 'footage' && /Handshake/.test(l.name)); ok(vid && vid.audioEnabled === false, 'clip audio off');
+  if (D.layers.some(l => l.type === 'video')) { const vid = main.arr.find(l => l.kind === 'footage' && /Handshake/.test(l.name)); ok(vid && vid.audioEnabled === false, 'clip audio off'); }
 } else if (ONEP) {
   ok(!/went wrong/.test(msg), 'no error alert');
   const notes = (msg.split('Notes:\n')[1] || '').split('\n').filter(Boolean);
