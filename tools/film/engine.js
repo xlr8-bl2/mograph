@@ -61,6 +61,8 @@ class Film {
       L.center = [A.w / 2, A.h / 2, 0]; L.w = A.w; L.h = A.h;
     } else if (L.src && !A) throw new Error('unknown asset ' + L.src);
     if (!L.props.anchor) L.props.anchor = { v: [0, 0, 0] };
+    // AE puts a new layer at the comp centre: always write a position, or AE and the preview disagree (0,0,0 here)
+    if (!L.props.pos && L.type !== 'adjust') L.props.pos = { v: [0, 0, 0] };
     this.L.push(L); return L;
   }
   marker(t, s) { this.markers.push([t, s]); }

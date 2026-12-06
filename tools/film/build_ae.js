@@ -31,7 +31,9 @@ const run = `
             MK.folder = app.project.items.addFolder(FILM.title);
             onepComp = buildOnePlatform(dir);
             comp = buildFilm(dir, onepComp);
-            comp.openInViewer();
+            // nothing selected: AE would otherwise draw the outline of every layer, most of them far outside the shot
+            for (var q = 1; q <= comp.numLayers; q++) { try { comp.layer(q).selected = false; } catch (eq) { } }
+            comp.time = 0; comp.openInViewer();
         } catch (e) { alert("Something went wrong: " + e.toString() + (e.line ? " (line " + e.line + ")" : "")); }
         finally { app.endUndoGroup(); }
         if (MK.warn.length) alert("Notes:\\n" + MK.warn.slice(0, 20).join("\\n"));

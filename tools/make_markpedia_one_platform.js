@@ -1,7 +1,7 @@
 // Builds animations/Markpedia_OnePlatform.jsx: the "one platform" beat (VO 46.07-52.37) for After Effects 2020+.
 // It is the After Effects version of tools/markpedia_animatic_one_platform.py (the browser preview, v3).
 // - Simple moves are real keyframes with the measured eases (AE influences: house 75/90, land 77/95, push 74/74)
-//   plus small expressions for the slow drift that keeps everything moving.
+//   the slow drift that keeps everything moving is baked into linear keys (no expressions).
 // - Compound moves (shape morphs whose start comes off a tilted 3D card, the cursor's arc and lean, the badges'
 //   orbit-then-absorb paths) are worked out here with the same math as the preview and written as keyframes,
 //   thinned to the frames where the motion actually bends.
@@ -221,6 +221,10 @@ const section = String.raw`
     var ART = {}, DASHF = {};
     function hexRGB(h) { h = String(h).replace("#", ""); return [parseInt(h.substr(0, 2), 16) / 255, parseInt(h.substr(2, 2), 16) / 255, parseInt(h.substr(4, 2), 16) / 255]; }
     function KB(prop, rows) { var r = [], i; for (i = 0; i < rows.length; i++) r.push([rows[i][0], rows[i][1], 0, 0]); K(prop, r); }
+    // no expressions anywhere: what used to be an expression is sampled once per frame into linear keys
+    function at(prop, t) { return prop.valueAtTime(t, true); }
+    function bake(prop, fn) { var n = Math.round(D.DUR * D.FPS), rows = [], i; for (i = 0; i <= n; i++) rows.push([i / D.FPS, fn(i / D.FPS)]); while (prop.numKeys > 0) prop.removeKey(1); KB(prop, rows); }
+    function lin(prop, fn) { KB(prop, [[0, fn(0)], [D.DUR, fn(D.DUR)]]); }
     function KE(prop, t0, v0, t1, v1, ez) { K(prop, [[t0, v0, null, ez[0]], [t1, v1, ez[1], null]]); }
     function rect(L, gi, w, h, r) { var ii = rectItem(L, gi, w, h, r); I(L, gi, ii).name = "rect"; return ii; }
     function rectP(L, mn) { return vroot(L).property("box").property("ADBE Vectors Group").property("rect").property(mn); }
@@ -256,13 +260,13 @@ const section = String.raw`
         pill = shapeBox(c, "Pill", w[0][1], 52, 10, "FFF4DB");
         KE(rectP(pill, "ADBE Vector Rect Size"), w[0][0], [w[0][1], 52], w[1][0], [w[1][1], 52], D.EZ.HOUSE);
         KE(fillP(pill), w[0][0], RGB("FFF4DB"), w[1][0], RGB("E7F7EE"), D.EZ.HOUSE);
-        P(pill).expression = "var s = content(\"box\").content(\"rect\").size; [786 - s[0] / 2, 64];";
+        bake(P(pill), function (t) { var s = at(rectP(pill, "ADBE Vector Rect Size"), t); return [786 - s[0] / 2, 64]; });
         a = TXT(c, "Awaiting", { size: 26, color: "A86E00", just: "C", font: UI_BOLD, name: "Awaiting" });
         b = TXT(c, "Paid", { size: 26, color: "11834A", just: "C", font: UI_BOLD, name: "Paid" });
-        for (i = 0; i < 2; i++) { L = i ? b : a; P(L).expression = "var p = thisComp.layer(\"Pill\").transform.position; [p[0], 73];"; }
+        for (i = 0; i < 2; i++) { L = i ? b : a; bake(P(L), function (t) { return [at(P(pill), t)[0], 73]; }); }
         KE(O(a), w[0][0], 100, w[1][0], 0, D.EZ.HOUSE); KE(O(b), w[0][0], 0, w[1][0], 100, D.EZ.HOUSE);
         amt = TXT(c, "$20,774.20", { size: 30, color: "0B1B33", just: "R", font: UI_BOLD, name: "Amount" });
-        P(amt).expression = "var s = thisComp.layer(\"Pill\").content(\"box\").content(\"rect\").size; [786 - s[0] - 28, 74];";
+        bake(P(amt), function (t) { var s = at(rectP(pill, "ADBE Vector Rect Size"), t); return [786 - s[0] - 28, 74]; });
         return c;
     }
 
@@ -285,27 +289,27 @@ const section = String.raw`
             // ======== background (composed): ground, corner glows, halo ring whose warm crescent points at the group being talked about
             solid(comp, "F7F8FC", "BG ground");
             bg = nul(comp, "BG (parallax: half the camera push)");
-            P(bg).expression = "[960 - 3 * time, 540 - 1.5 * time];";
-            S(bg).expression = "var s = thisComp.layer(\"CAM\").transform.scale[0]; var v = 100 + (s - 100) * 0.45; [v, v];";
+            lin(P(bg), function (t) { return [960 - 3 * t, 540 - 1.5 * t]; });
             // soft shapes are the preview's own gradients rendered to PNG (no blur effect: AE blur on hard shapes leaves edges)
             L = comp.layers.add(ART.bg_glow_periwinkle); L.name = "BG glow periwinkle (sweeps the top edge)"; pj(L, bg);
-            P(L).expression = "[130 + 130 * time - 960, -70 + 10 * time - 540];";
+            lin(P(L), function (t) { return [130 + 130 * t - 960, -70 + 10 * t - 540]; });
             L = comp.layers.add(ART.bg_glow_lilac); L.name = "BG glow lilac (bottom right)"; pj(L, bg);
-            P(L).expression = "[1800 - 60 * time - 960, 960 - 20 * time - 540];";
+            lin(P(L), function (t) { return [1800 - 60 * t - 960, 960 - 20 * t - 540]; });
             var halo = nul(comp, "Halo (centred on the orbit)"); pj(halo, bg); P(halo).setValue([0, -20]);
             KE(S(halo), 4.9, [100, 100], 6.0, [80, 80], D.EZ.HOUSE);
-            S(halo).expression = "var k = 1 + 0.012 * time; [value[0] * k, value[1] * k];";
+            bake(S(halo), function (t) { var v = at(S(halo), t), k = 1 + 0.012 * t; return [v[0] * k, v[1] * k]; });
             L = comp.layers.add(ART.bg_halo_ring); L.name = "Halo ring"; pj(L, halo); P(L).setValue([0, 0]);
             var piv = nul(comp, "Halo crescent pivot (turns to the topic)"); pj(piv, halo); P(piv).setValue([0, 0]);
             K(R(piv), [[1.7, 45, null, 75], [2.7, 180, 90, 75], [3.25, 180, 75, 75], [4.25, 380, 90, 75], [4.75, 380, 75, 75], [5.8, 540, 90, null]]);
-            R(piv).expression = "value + 7 * time;";
+            bake(R(piv), function (t) { return at(R(piv), t) + 7 * t; });
             L = comp.layers.add(ART.bg_crescent); L.name = "Halo crescent (warm)"; pj(L, piv); P(L).setValue([390, 0]);
 
             // ======== camera rig: constant push + slow pan, push-in on "one platform"
             cam = nul(comp, "CAM");
-            P(cam).expression = "[960 - 6 * time, 540 - 3 * time];";
+            lin(P(cam), function (t) { return [960 - 6 * t, 540 - 3 * t]; });
             KE(S(cam), 4.9, [100, 100], 6.27, [105, 105], D.EZ.PUSH);
-            S(cam).expression = "[value[0] + 2.5 * time, value[1] + 2.5 * time];";
+            bake(S(cam), function (t) { var v = at(S(cam), t); return [v[0] + 2.5 * t, v[1] + 2.5 * t]; });
+            bake(S(bg), function (t) { var v = 100 + (at(S(cam), t)[0] - 100) * 0.45; return [v, v]; });   // background: half the camera push
             ctrl = nul(comp, "CTRL");   // holds the voiceover markers
 
             // ======== orbit guide (dashed ellipse the badges ride), draws on with the payment badges
@@ -318,7 +322,7 @@ const section = String.raw`
             I(L, gi, ii).property("ADBE Vector Trim Offset").setValue(-90);          // start drawing at 9 o'clock
             KE(I(L, gi, ii).property("ADBE Vector Trim End"), 2.0, 0, 3.9, 100, D.EZ.HOUSE);
             pj(L, cam); P(L).setValue([0, -40]);
-            R(L).expression = "2 * time;";
+            lin(R(L), function (t) { return 2 * t; });
             KE(S(L), 4.9, [100, 100], 6.0, [75, 75], D.EZ.HOUSE); KE(O(L), 5.2, 100, 6.0, 0, D.EZ.HOUSE);
 
             // ======== 3D camera matching the preview's perspective (2600 px, centred on the dashboard)
@@ -330,9 +334,9 @@ const section = String.raw`
             // ======== dashboard plane: arrives tilted (house 75/90), keeps a slow turn
             dash = three(nul(comp, "DASH plane")); pj(dash, cam);
             K(P(dash), [[0, [0, -26.25 + 260, 0], null, 75], [1.2, [0, -26.25, 0], 90, null]]);
-            P(dash).expression = "value + [-5 * time, 0, 0];";
-            KE(tr(dash, "ADBE Rotate X"), 0, -34, 1.2, -14, D.EZ.HOUSE); tr(dash, "ADBE Rotate X").expression = "value + 0.35 * time;";
-            KE(tr(dash, "ADBE Rotate Y"), 0, 34, 1.2, 14, D.EZ.HOUSE); tr(dash, "ADBE Rotate Y").expression = "value - 0.8 * time;";
+            bake(P(dash), function (t) { var v = at(P(dash), t); return [v[0] - 5 * t, v[1], v[2]]; });
+            KE(tr(dash, "ADBE Rotate X"), 0, -34, 1.2, -14, D.EZ.HOUSE); bake(tr(dash, "ADBE Rotate X"), function (t) { return at(tr(dash, "ADBE Rotate X"), t) + 0.35 * t; });
+            KE(tr(dash, "ADBE Rotate Y"), 0, 34, 1.2, 14, D.EZ.HOUSE); bake(tr(dash, "ADBE Rotate Y"), function (t) { return at(tr(dash, "ADBE Rotate Y"), t) - 0.8 * t; });
             KE(R(dash), 0, 6, 1.2, 2, D.EZ.HOUSE);
 
             // base: the page with empty wells; it unfolds out of the sidebar
@@ -408,9 +412,9 @@ const section = String.raw`
             KB(P(hero), D.BK.heroPos); KB(rectP(hero, "ADBE Vector Rect Size"), D.BK.heroSize); KB(rectP(hero, "ADBE Vector Rect Roundness"), D.BK.heroRound);
             K(O(hero), [[D.BK.heroPos[0][0] - 1 / D.FPS, 0, 0, 0, true], [D.BK.heroPos[0][0], 100, 0, 0, true]]);
             ref = "thisComp.layer(\"Hero row (morph)\")";
-            P(sh).expression = ref + ".transform.position + [0, 20];";
-            vroot(sh).property("box").property("ADBE Vectors Group").property("rect").property("ADBE Vector Rect Size").expression = ref + ".content(\"box\").content(\"rect\").size;";
-            O(sh).expression = ref + ".transform.opacity * 0.22;"; blur(sh, 40);
+            bake(P(sh), function (t) { var v = at(P(hero), t); return [v[0], v[1] + 20]; });
+            bake(rectP(sh, "ADBE Vector Rect Size"), function (t) { return at(rectP(hero, "ADBE Vector Rect Size"), t); });
+            bake(O(sh), function (t) { return at(O(hero), t) * 0.22; }); blur(sh, 40);
             heroK = comp.layers.add(items.kpi2); heroK.name = "Hero row: Total Orders card (fades out)"; pj(heroK, hero); heroK.motionBlur = true;
             P(heroK).setValue([0, 0]); KB(S(heroK), D.BK.heroKScale); KB(O(heroK), D.BK.heroKOp);
             heroC = comp.layers.add(heroRowComp(MK.folder)); heroC.name = "Hero row: content (fades in)"; pj(heroC, hero); heroC.motionBlur = true;
@@ -424,10 +428,10 @@ const section = String.raw`
                 KB(P(L), d.pos); KB(rectP(L, "ADBE Vector Rect Size"), d.size); KB(rectP(L, "ADBE Vector Rect Roundness"), d.round); KB(fillP(L), d.col);
                 rows = [[d.t0 - 1 / D.FPS, 0, 0, 0, true]]; for (j = 0; j < d.op.length; j++) rows.push([d.op[j][0], d.op[j][1], 0, 0]); K(O(L), rows);
                 ref = "thisComp.layer(\"" + L.name + "\")";
-                P(sh).expression = ref + ".transform.position + [0, effect(\"offset\")(\"Slider\")];";
                 j = slider(sh, "offset", 0); KB(fp(sh, j, ["Slider", "ADBE Slider Control-0001"]), d.shY);
-                vroot(sh).property("box").property("ADBE Vectors Group").property("rect").property("ADBE Vector Rect Size").expression = ref + ".content(\"box\").content(\"rect\").size;";
-                vroot(sh).property("box").property("ADBE Vectors Group").property("rect").property("ADBE Vector Rect Roundness").expression = ref + ".content(\"box\").content(\"rect\").roundness;";
+                bake(P(sh), function (t) { var v = at(P(L), t); return [v[0], v[1] + at(fp(sh, j, ["Slider", "ADBE Slider Control-0001"]), t)]; });
+                bake(rectP(sh, "ADBE Vector Rect Size"), function (t) { return at(rectP(L, "ADBE Vector Rect Size"), t); });
+                bake(rectP(sh, "ADBE Vector Rect Roundness"), function (t) { return at(rectP(L, "ADBE Vector Rect Roundness"), t); });
                 rows = [[d.t0 - 1 / D.FPS, 0, 0, 0, true]]; for (j = 0; j < d.shOp.length; j++) rows.push([d.shOp[j][0], d.shOp[j][1], 0, 0]); K(O(sh), rows);
                 j = blur(sh, 14); KB(blurProp(sh, j), d.shB);
                 if (ART[n]) {
@@ -437,7 +441,7 @@ const section = String.raw`
                 }
                 if (n === "b1") {
                     c = SL(comp, "b1 notification dot"); gi = addGroup(c, "dot"); ellItem(c, gi, 20, 20); strokeItem(c, gi, "FFFFFF", 3); fillItem(c, gi, "E5243B");
-                    pj(c, L); P(c).expression = "var s = parent.content(\"box\").content(\"rect\").size; [s[0] * 0.35, -s[1] * 0.35];";
+                    pj(c, L); bake(P(c), function (t) { var s = at(rectP(L, "ADBE Vector Rect Size"), t); return [s[0] * 0.35, -s[1] * 0.35]; });
                     KB(O(c), d.io);
                 }
             }

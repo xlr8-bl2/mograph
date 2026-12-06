@@ -242,7 +242,7 @@ if (FILM) {
   const onep = allComps.find(c => /One platform/.test(c.name)); ok(onep && onep.frameRate === 30, 'one-platform comp built');
   const cam = main.arr.find(l => l.kind === 'camera'); ok(cam && cam.autoOrient === 'AO_NONE', 'one-node camera (no auto-orient)');
   ok(cam && cam._parent && cam._parent.name === 'CAM pitch', 'camera rides the rig (target > yaw > pitch)');
-  const fx = exprs.filter(e => e.layer.comp === main); ok(fx.length === 0, 'no expressions in the film comp: ' + fx.length);
+  ok(exprs.length === 0, 'no expressions anywhere (film, one platform, hero row): ' + exprs.length);
   const comp3 = main.arr.filter(l => l._parent && !l._jump); ok(comp3.length === 0, 'every child parented without AE compensation');
   const pre = main.arr.find(l => l.kind === 'precomp'); ok(pre && pre.source === onep, 'one-platform comp sits in the film');
   if (pre) {
@@ -263,6 +263,13 @@ if (FILM) {
     });
     if (dl.props.blur) { const ef = L.root.kids.find(k => k.matchName === 'ADBE Effect Parade'); const g = ef && ef.kids.find(k => k.matchName === 'ADBE Gaussian Blur 2'); if (!g) mis.push(dl.name + ' has no Gaussian Blur'); else if (g.kids[2]._v !== (dl.type === 'adjust' ? 1 : 0)) mis.push(dl.name + ' edge pixels setting wrong'); }
   });
+  { const np = D.layers.filter(l => l.type !== 'adjust' && !l.props.pos).map(l => l.name);
+    ok(np.length === 0, 'every layer writes its position (AE would otherwise put it at the comp centre): ' + np.join(', '));
+    const bad = [];
+    D.layers.forEach((dl, i) => { const L = main.arr[main.arr.length - 1 - i], P = dl.props.pos; if (!L || !P || P.k || dl.type === 'adjust') return;
+      const q = L.root.kids.find(k => k.matchName === 'ADBE Transform Group').kids.find(k => k.matchName === 'ADBE Position');
+      const v = [].concat(q._v), w = [].concat(P.v); if (Math.abs(v[0] - w[0]) > 1e-6 || Math.abs(v[1] - w[1]) > 1e-6) bad.push(dl.name + ' ' + v + ' vs ' + w); });
+    ok(bad.length === 0, 'static positions in AE match the data: ' + bad.slice(0, 5).join(' | ')); }
   ok(mis.length === 0, 'AE layers carry the film data\n  ' + mis.slice(0, 15).join('\n  '));
   const blurs = main.arr.filter(l => (l.root.kids.find(k => k.matchName === 'ADBE Effect Parade') || { kids: [] }).kids.some(k => k.matchName !== 'ADBE Gaussian Blur 2'));
   ok(blurs.length === 0, 'Gaussian Blur is the only effect in the film');
