@@ -260,7 +260,7 @@ if (FILM) {
       if (!q || q.keys.length !== P.k.length) { mis.push(dl.name + ' ' + p + ' keys ' + (q ? q.keys.length : 'none') + ' / ' + P.k.length); return; }
       const v0 = [].concat(q.keys[0].v), w0 = [].concat(P.k[0][1]); if (Math.abs(v0[0] - w0[0]) > 1e-6) mis.push(dl.name + ' ' + p + ' first value');
     });
-    if (dl.props.blur) { const ef = L.root.kids.find(k => k.matchName === 'ADBE Effect Parade'); const g = ef && ef.kids.find(k => k.matchName === 'ADBE Gaussian Blur 2'); if (!g) mis.push(dl.name + ' has no Gaussian Blur'); else if (g.kids[2]._v !== 0) mis.push(dl.name + ' repeats edge pixels'); }
+    if (dl.props.blur) { const ef = L.root.kids.find(k => k.matchName === 'ADBE Effect Parade'); const g = ef && ef.kids.find(k => k.matchName === 'ADBE Gaussian Blur 2'); if (!g) mis.push(dl.name + ' has no Gaussian Blur'); else if (g.kids[2]._v !== (dl.type === 'adjust' ? 1 : 0)) mis.push(dl.name + ' edge pixels setting wrong'); }
   });
   ok(mis.length === 0, 'AE layers carry the film data\n  ' + mis.slice(0, 15).join('\n  '));
   const blurs = main.arr.filter(l => (l.root.kids.find(k => k.matchName === 'ADBE Effect Parade') || { kids: [] }).kids.some(k => k.matchName !== 'ADBE Gaussian Blur 2'));

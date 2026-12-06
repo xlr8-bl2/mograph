@@ -379,7 +379,7 @@ function build() {
   // ================================================================ 45.3 whip into the one-platform beat (its own comp, plays from 46.07)
   const onep = add({ type: 'precomp', src: 'onep', name: 'One platform (precomp)', pos: ONEP, dof: false }).span(45.3, T1);
   onep.key('tr', 45.3, 0, 'hold').key('tr', ONEP0, 0, 'lin').key('tr', T1, T1 - ONEP0, 'lin');
-  onep.key('op', 45.3, 0, 'hold').key('op', 45.6, 100, 'S');
+  onep.key('op', 45.3, 0, 'hold').key('op', 45.93, 0, 'lin').key('op', 46.2, 100, 'S');       // fades in once it fills the frame, inside the blur peak: no card edge
   onep.key('blur', 45.3, 40, 'hold').key('blur', ONEP0, 0, 'O');
 
 
@@ -477,6 +477,11 @@ function build() {
     const dv = [(rnd() - 0.5) * 260, (rnd() - 0.5) * 160, (rnd() - 0.5) * 200];
     L.key('pos', 21.7, p, 'lin').key('pos', ONEP0, p.map((v, i) => v + dv[i]), 'lin');
   }
+
+  // ================================================================ the map -> one platform transition goes through a full-frame Gaussian blur
+  // (an adjustment layer on top of everything): it rises with the whip, peaks as the one-platform frame appears, settles as it lands
+  const tb = add({ type: 'adjust', name: 'Transition blur (adjustment)', three: false, mb: false }).span(45.2, 46.55);
+  tb.key('blur', 45.2, 0, 'hold').key('blur', 45.86, 70, 'I').key('blur', 46.5, 0, 'O');
 
   // ---------------------------------------------------------------- markers (voiceover)
   [[21.92, 'connects verified Chinese suppliers'], [23.94, 'directly with serious African business buyers'], [26.74, 'through an integrated marketplace'],

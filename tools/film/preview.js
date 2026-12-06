@@ -37,6 +37,10 @@ function mk(L) {
     }
     e.appendChild(g); e._g = g;
   }
+  if (L.type === 'adjust') {   // an adjustment layer: blurs everything below it (full frame, edges repeated)
+    const d = document.createElement('div'); d.style.position = 'absolute'; d.style.left = '0'; d.style.top = '0'; d.style.width = '1920px'; d.style.height = '1080px'; d.style.display = 'none'; d._adj = true; d._in = d;
+    document.getElementById('F').appendChild(d); return d;
+  }
   if (!e) return null;
   // the wrapper carries the 3D transform, opacity and stacking; the inner element carries blur and masks
   // (a layer-space blur, as After Effects applies it, and no compositor ghosts from filtered 3D layers)
@@ -61,6 +65,7 @@ function render(t) {
     if (t < L.in || t >= L.out) { e.style.display = 'none'; return; }
     const op = V(L, 'op', t); const o = op === undefined ? 1 : op / 100;
     if (o <= 0.001) { e.style.display = 'none'; return; }
+    if (e._adj) { const b = V(L, 'blur', t) || 0; e.style.display = b > 0.05 ? 'block' : 'none'; e.style.backdropFilter = 'blur(' + (b * 0.5).toFixed(2) + 'px)'; list.push([0, 0, idx, e]); return; }
     let M = w(L, t), depth = 0;
     if (L.three) {
       const MV = CORE.mul(view, M), a = D.assets[L.src], c = a ? [a.w / 2, a.h / 2, 0] : [0, 0, 0];

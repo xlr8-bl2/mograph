@@ -70,6 +70,7 @@
             else if (D0.type === "text") {
                 lay = TXT(comp, " ", { size: D0.fsize, color: D0.color.replace("#", ""), just: D0.just, track: D0.track || 0, font: D0.font && D0.font.bold ? VIDEO_BOLD : VIDEO_FONT, name: D0.name });
             }
+            else if (D0.type === "adjust") { lay = comp.layers.addSolid([1, 1, 1], D0.name, CW, CH, 1, comp.duration); lay.adjustmentLayer = true; }
             else lay = shapeLayer(comp, D0);
             lay.name = D0.name;
             if (D0.type !== "camera" && three) lay.threeDLayer = true;
@@ -84,8 +85,8 @@
             if (D0.blend === "add") lay.blendingMode = BlendingMode.ADD;
             // transform
             P = D0.props;
-            if (D0.type !== "camera") setP(A(lay), P.anchor, "anchor", three);
-            setP(tr(lay, "ADBE Position"), P.pos, "pos", three);
+            if (D0.type !== "camera" && D0.type !== "adjust") setP(A(lay), P.anchor, "anchor", three);
+            if (D0.type !== "adjust") setP(tr(lay, "ADBE Position"), P.pos, "pos", three);
             if (D0.type !== "camera") setP(S(lay), P.scale, "scale", three);
             if (three) { setP(tr(lay, "ADBE Rotate X"), P.rx, "rx", true); setP(tr(lay, "ADBE Rotate Y"), P.ry, "ry", true); }
             setP(tr(lay, "ADBE Rotate Z"), P.rz, "rz", three);
@@ -119,7 +120,7 @@
             // Gaussian blur (edges not repeated, so a blurring layer spreads past its bounds instead of clipping)
             if (P.blur) {
                 j = fxAdd(lay, "ADBE Gaussian Blur 2");
-                fset(lay, j, ["Repeat Edge Pixels", "ADBE Gaussian Blur 2-0003"], 0);
+                fset(lay, j, ["Repeat Edge Pixels", "ADBE Gaussian Blur 2-0003"], D0.type === "adjust" ? 1 : 0);
                 setP(blurProp(lay, j), P.blur, "blur");
             }
         }
