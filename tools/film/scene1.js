@@ -370,11 +370,8 @@ function build() {
       ch.key('pos', t + 0.62, [0, 40, 0], 'hold').key('pos', t + 1.3, [0, 0, 0], 'O');
     }
   });
-  // 43.86 "lower market entry costs": the cost bar shrinks
+  // the three lines over the map hang on this billboard (it faces the camera)
   const cbb = billboard('New customers, sales, lower costs', [MAPT[0] + 150, MAPT[1] - 60, MAPT[2] - 600], 41.3, 46.2);
-  const bar = add({ type: 'rect', name: 'Cost bar', parent: cbb, size: [440, 34], round: 8, fill: RED, anchor: [-220, 0, 0], pos: [-260, 20, 0] }).span(43.6, 46.2);
-  bar.bake('rx', pitF, 43.6, 46.2, 0.05); blurIn(bar, 43.9, 100, { d: 0.45, k: 1 });
-  bar.key('scale', 44.4, [100, 100, 100]).key('scale', 45.05, [28, 100, 100], 'H');
 
   // ================================================================ 45.3 whip into the one-platform beat (its own comp, plays from 46.07)
   const onep = add({ type: 'precomp', src: 'onep', name: 'One platform (precomp)', pos: ONEP, dof: false }).span(45.3, T1);
