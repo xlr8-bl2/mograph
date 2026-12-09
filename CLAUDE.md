@@ -9,6 +9,10 @@ After Effects as a script (.jsx) that makes every layer and keyframe. First proj
   `L.bake(prop, fn, t0, t1)` samples a function, `L.span(in, out)`. Eases: H S O I F FP G W, `[in, out]`
   influences, `'lin'`, `'hold'`. Two different keys on one frame (60 fps) throw: keep keys at least 1/30 s apart.
 - `scene1.js`, `scene2.js`: the scenes. `node tools/film/scene2.js <dir>` writes scene2.json and prints counts.
+- `motion.js`: smoothness and overlapping motion. An eased AE key has speed 0, so chained same-direction moves
+  STOP between them (a hitch). Use `glide` (several values, continuous speed), `spring` (damped overshoot and
+  settle), `overlap` (same move on many layers, leader first, the rest drag), `follow` (a layer trails another
+  with delay + spring). `checkSmooth(F)` lists hitches; `build_ae.js` prints it on every build: keep it at zero.
 - `tf.js`: every line of text is a TextFlow phrase (`TextFlow.jsx` at the root is the real engine; its maths
   runs in node). `text(name, raw, look, start, end, {parent | at, stick})`: `{word}` = accent, `//` = line break.
 - `preview.js` + `render_preview.js`: browser preview (Playwright, CSS 3D).

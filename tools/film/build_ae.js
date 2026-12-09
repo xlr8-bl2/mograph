@@ -60,4 +60,5 @@ const head = `/*
 `;
 const out = head + textflow + lib + onep.section + interp + run + '\n    runFilm();\n})();\n';
 fs.writeFileSync(OUT, out);
+{ const hz = require('./motion').checkSmooth(F); if (hz.length) console.log('smoothness: ' + hz.length + ' hitch(es) - ' + hz.slice(0, 6).map(h => h.layer + ' ' + h.prop + ' @' + h.t).join(', ')); else console.log('smoothness: no hitches'); }
 console.log('written', OUT, out.length, 'bytes,', D.layers.length, 'layers,', nKeys, 'keys');

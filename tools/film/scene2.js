@@ -15,6 +15,7 @@ const fs = require('fs'), path = require('path');
 const { Film, C } = require('./engine');
 const { measure } = require('./measure_text');
 const TFX = require('./tf');
+const MO = require('./motion');
 
 const ROOT = path.join(__dirname, '..', '..');
 const FILMDIR = path.join(ROOT, 'animations', 'Markpedia', 'film');
@@ -102,7 +103,7 @@ function build() {
     [T0, [960, 540, 0], 0, 0, ZOOM],
     [53.55, W(-6, -70, 0), -3, -1, 2080],                     // onto the row as it lifts off
     [54.85, W(4, -66, 0), 5, -1.5, 1980],                     // a slow turn round it
-    [56.25, W(-470, -10, 0), -2, -2.5, 2650],                 // pull back onto the chart as the bars grow
+    [55.95, W(-500, -20, 0), -2, -2.5, 2650],                 // pull back onto the chart as the bars grow
     [57.45, W(-560, 0, 0), -9, -2, 2560],
     [58.95, W(CARDX[0] + 20, CY, 0), 9, -1, 2700],            // manufacturer
     [60.0, W(CARDX[1], CY, 0), 1, -1, 2650],                  // wholesaler
@@ -236,10 +237,10 @@ function build() {
   const rs = 55.12, re = 55.72;
   rowTxt.key('op', rs, 100).key('op', rs + 0.16, 0, 'S');
   rowTxt.key('scale', rs, S3(100 * RS)).key('scale', rs + 0.3, [100 * RS * 0.3, 100 * RS * 1.3, 100], 'I');
-  rowCard.key('size', rs, [820 * RS, 128 * RS]).key('size', rs + 0.32, [BW * 0.9, 380], [70, 40]).key('size', re, [BW, BH[6] * 1.04], 'O').key('size', re + 0.22, [BW, BH[6]], 'S');
+  MO.glide(rowCard, 'size', [[rs, [820 * RS, 128 * RS]], [rs + 0.32, [BW * 0.9, 380]], [re, [BW, BH[6] * 1.04]], [re + 0.22, [BW, BH[6]]]]);   // one move, no stops
   rowCard.key('round', rs, 18 * RS).key('round', rs + 0.3, 12, 'H');
   rowCard.key('fill', rs + 0.06, WHITE).key('fill', rs + 0.3, BAR, 'S');
-  rowCard.key('pos', rs, [0, 0, 0]).key('pos', re, [0, BASE - BH[6] * 1.04 / 2, 0], 'H').key('pos', re + 0.22, [0, BASE - BH[6] / 2, 0], 'S');
+  MO.glide(rowCard, 'pos', [[rs, [0, 0, 0]], [re, [0, BASE - BH[6] * 1.04 / 2, 0]], [re + 0.22, [0, BASE - BH[6] / 2, 0]]]);
   const bars = [];
   for (let i = 0; i < 6; i++) {
     const b = add({ type: 'rect', name: 'Bar ' + (i + 1), parent: hr, size: [BW, BH[i]], round: 12, fill: BAR, anchor: [0, BH[i] / 2, 0], pos: [barX(i), BASE, 0], scale: [100, 0, 100] }).span(55.3, 59.0);
@@ -257,7 +258,7 @@ function build() {
   const arrow = add({ type: 'path', name: 'Growth arrow', parent: hr, pts: [[-26, -20], [0, 0], [-26, 20]], closed: false, stroke: RED, sw: 7, pos: [tip[0], tip[1], -3], rz: dir * 180 / Math.PI, scale: S3(0) }).span(56.6, 58.6);
   bounce(arrow, 'scale', 56.82, 0.45, S3(0), S3(100), 0.15);
   const mtP = add({ type: 'null', name: 'More time growing (place)', parent: hr, pos: [-700, -200, -10] }).span(55.3, 57.7);
-  text('More time growing', 'More time {growing}.', soft, 55.44, 57.55, { size: 100, parent: mtP, over: { stagger: 0.27 } });
+  text('More time growing', 'More time {growing}.', soft, 55.7, 57.55, { size: 100, parent: mtP, over: { stagger: 0.27 } });
 
   // ================================================================ 57.7 "Whether you are a manufacturer, wholesaler, or trading company"
   // the short bars sink into the baseline; the three tallest open into the cards and spread apart
@@ -302,7 +303,7 @@ function build() {
   // the middle card shrinks to a disc with its photo still in it, the photo gives way to white, the badge lands
   const fold = 61.68;
   cardRect[1].key('size', fold, [CW, CH]).key('size', fold + 0.42, [330, 330], [75, 45]).key('size', fold + 0.58, [372, 372], 'O').key('size', fold + 0.74, [360, 360], 'S');
-  cardRect[1].key('round', fold, 28).key('round', fold + 0.42, 165, 'H').key('round', fold + 0.58, 186, 'S').key('round', fold + 0.74, 180, 'S');
+  MO.spring(cardRect[1], 'round', fold, 28, 180, { freq: 1.6, damp: 0.55 });
   cardRect[1].key('fill', fold + 0.05, BAR).key('fill', fold + 0.25, WHITE, 'S');
   const cm = s => [330 - s / 2 / CS, 440 - s / 2 / CS, 330 + s / 2 / CS, 440 + s / 2 / CS];
   cardImg[1].key('mask', fold, [0, 0, 660, 880]).key('mask', fold + 0.42, cm(330), [75, 45]);
