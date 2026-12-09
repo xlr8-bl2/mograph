@@ -93,18 +93,14 @@ and say "that just appeared", it is wrong.
 ## 7. Text
 
 - **Only one text on screen at a time.** The next phrase never arrives before the last has left.
-- All text uses the **TextFlow** engine: per-letter or per-word arrival with blur and slide, a short hold,
-  then a clean exit. No home-made text animation.
-- Default look: soft arrival (blur-in with a word stagger of about 0.2–0.3 s) and a fade exit. Typing for
-  URLs and IDs.
+- How text animates is chosen per project: no fixed look, engine or timing.
 - One accent word per line, in the brand colour (e.g. "More time **growing**."); the rest in the dark text
   colour.
 - Readable always: dark text on light backgrounds, white text on photos and video.
 - Sync each phrase to the voiceover: it arrives on the spoken words and leaves before the next idea.
-- **Text belongs to the scene.** It is a 3D layer pinned to the object it describes (a card, a row, the
-  container) or placed in the world facing the camera. It moves with its parent and with the camera's depth.
-  Never a flat caption glued to the screen, unless it deliberately rides with the camera.
-- Arial (Bold for headlines). Large and confident: 90–104 px for headlines at 1080p.
+- **Text belongs to the scene.** It is pinned to the object it describes (a card, a row, the container) or
+  placed in the world, so it moves with its parent and with the camera's depth. Never a flat caption glued to
+  the screen, unless it deliberately rides with the camera.
 - **No pill-shaped labels.**
 
 ---
@@ -147,7 +143,7 @@ and say "that just appeared", it is wrong.
 - [ ] Do groups move with overlap (leader first, followers drag), and do landings spring?
 - [ ] More than one text on screen at any moment?
 - [ ] Does any text overlap the subject, a line or an edge, or get cut off during a camera move?
-- [ ] Is every text TextFlow, readable, and pinned to its object or the world?
+- [ ] Is every text readable and pinned to its object or the world?
 - [ ] Does anything spill out of a morphing container?
 - [ ] Are all assets real (screens, photos, clips, logo, QR)?
 - [ ] Does it start on the previous scene's last frame and end with a proper fade out?
